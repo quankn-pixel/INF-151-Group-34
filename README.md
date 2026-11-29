@@ -33,6 +33,7 @@ old saves.
 ## Files
 
 - `index.html`: title screen and opening sequence
+- `js/cutscene.js`: the intro story shown to new players (edit `SCENES` to change it)
 - `game.html`: the game
 - `js/`: game code. `config.js` holds most tuning numbers and text. `forest.js` is layer 1, `army.js` and `tree.js`
   are layer 2, `combat.js` is the battlefield, `endgame.js` is the star core and both endings, `audio.js` is sound,
