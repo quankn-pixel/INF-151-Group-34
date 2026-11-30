@@ -6,6 +6,7 @@
 <title>Four Elements</title>
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/space.css">
+<link rel="stylesheet" href="css/polish.css">   <!-- last: hover info, the slow start, the mini-map, one look for every layer -->
 </head>
 <body>
 
@@ -136,6 +137,10 @@
         <button class="link" id="size-up" type="button" aria-label="Larger text">+</button>
       </span>
     </div>
+    <div class="set-row">
+      <button class="link" id="hints-btn" type="button" aria-pressed="true">hints on.</button>
+      <span class="set-note hint-note">a short note when a new part of the game appears.</span>
+    </div>
     <!-- TESTING ONLY: opens layer 2 with no animation, gives 100 of every crystal each press and turns on the map arrows under
          Venture Forth (FE.testingUnlock in game.js). Delete this row before release. -->
     <div class="set-row">
@@ -175,6 +180,9 @@
 <script src="js/ui.js"></script>
 <script src="js/forest.js"></script>       <!-- ADD: after ui.js, before controls.js -->
 <script src="js/forestplay.js"></script>
+<script src="js/hover.js"></script>         <!-- hover info for every layer -->
+<script src="js/worldmap.js"></script>      <!-- the mini-map; after hover.js -->
+<script src="js/onboard.js"></script>       <!-- the slow start; after hover.js and worldmap.js -->
 <script src="js/audio.js"></script>         <!-- after forestplay.js: it listens to the other files -->
 <script src="js/controls.js"></script>
 <script src="js/game.js"></script>

@@ -449,10 +449,12 @@ FE.module(function (FE) {
   function gift(b, n) { const hi = addUnits(b, n); FE.save(); renderForest(); return hi; }
   function switchEl(id) {
     if (busy() || ex || id === F().cur || !IDS.includes(id)) return;
+    if (FE.onboard && !FE.onboard.open('tabs')) return;                              // the other elements are not introduced yet (onboard.js)
     F().cur = id; extArmed = 0; vt = fe().tier; floats.length = 0; P.length = 0;
     FE.save(); renderForest();
   }
   FE.forest = { state: F, gather, grow, buy, switchEl, extinguish, rate, clickGain, mods: MODS, gift, nm, lvE, tierCost, render: () => renderForest(), FUSE_N, FUSE_V, BUILDS,
+                mult, yieldOf, EXT_MIN, MAX_T, vname: (el, t) => VNAME[el][t], verb: el => VERB[el],      // read by hover.js, onboard.js and worldmap.js
                 busy: () => busy() || !!ex, burst: (el, n) => { for (let i = 0; i < n && P.length < 300; i++) P.push({ type: 'spark', col: FE.PAL[el].glow, x: VX + rand(-60, 60) * S0, y: VY + 10 * S0, vx: rand(-90, 90), vy: -rand(80, 220), g: 200, t: 0, life: rand(.6, 1.2), r: rand(1.5, 3.5) }); } };
 
   // the round disc over the vessel: a click gathers; holding the mouse clicks ten times a second
@@ -512,7 +514,9 @@ FE.module(function (FE) {
       const owned = [3, 2, 1].filter(t => n[t]).map(t => `${n[t]}× ${nm(b, el, t)}`).join(', ');
       put(title, nm(b, el, 0) + (n[0] ? ` ×${n[0]}` : ''));
       put(price, `<span class="${e.count >= c ? 'have' : ''}">${FE.fmt(e.count)} / ${FE.fmt(c)}</span> ${el}`);
-      put(note, `${d}<br>${'●'.repeat(n[0])}${'○'.repeat(FUSE_N - n[0])} fuses at ${FUSE_N}${owned ? `<br>${owned}` : ''}`);
+      // the card itself only shows the name, the price and the fusion dots; the rest is hover info (hover.js reads card._tip)
+      put(note, `<span class="fuse-dots" aria-label="${n[0]} of ${FUSE_N} toward a fusion">${'●'.repeat(n[0])}${'○'.repeat(FUSE_N - n[0])}</span>`);
+      card._tip = `<b>${nm(b, el, 0)}</b>${d}.<br>Buy ${FUSE_N} and they fuse into one ${nm(b, el, 1)}, worth ${FUSE_V}× as much: ${n[0]} of ${FUSE_N} so far.${owned ? `<br><span class="t-dim">Fused: ${owned}.</span>` : ''}`;
       card.disabled = e.count < c || busy() || !!ex;
     });
     const up = $('fz-up'); up.hidden = FE.view !== 0 || !s.layer2; up.classList.toggle('unlocked', s.layer2); up.setAttribute('aria-disabled', String(!s.layer2));   // shown once layer 2 is open

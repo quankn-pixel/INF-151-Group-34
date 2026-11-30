@@ -504,7 +504,7 @@ FE.module(function (FE) {
       if (S().started && !D && Date.now() >= S().nextAt && !(FE.combat && FE.combat.active)) startInvasion();
       if (eg.hidden || document.hidden) stepDef(dt);
     }
-    if (!c.got && s.cleared && s.cleared.reclaim3 && !(FE.combat && FE.combat.active)) { c.got = true; FE.save(); }
+    if (!c.got && s.cleared && s.cleared[FE.MAPS[FE.MAPS.length - 1].id] && !(FE.combat && FE.combat.active)) { c.got = true; FE.save(); }   // the last map, whatever it is (it used to name reclaim3, which stopped being the last map when Outpost and Settlement were added)
     if (c.got && !c.path && !asked && !FE.modalOpen && FE.view < 3 && !(FE.combat && FE.combat.active)) showChoice();
     scBtn.hidden = !(c.got && FE.view < 3 && eg.hidden && !FE.modalOpen && !(FE.combat && FE.combat.active) && !FE.collapsing && !fight);
     scBtn.textContent = c.path === 'conquest' ? 'Galaxy Map' : c.path === 'forge' ? (D && !D.over ? 'Invasion! Star System' : 'Star System') : 'Star Core';
