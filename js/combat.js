@@ -492,6 +492,9 @@ FE.module(function (FE) {
     for (const u of roster) { u.flare = Math.max(0, u.flare - dt * 4); u.heal = Math.max(0, u.heal - dt * 2); u.hit = Math.max(0, u.hit - dt * 5); u.age += dt; }
     stepOrbs(dt);
     if (over) return;
+    // healing buildings on the building map (buildings.js): every unit in the field mends this share of its health each second
+    const regen = FE.combatRegen ? FE.combatRegen() : 0;
+    if (regen > 0) for (const u of units) if (!u.dead && u.hp < u.max) { u.hp = Math.min(u.max, u.hp + u.max * regen * dt); if (Math.random() < dt * 2) u.heal = Math.max(u.heal, .5); }
 
     spawn(dt);
     const alive = enemies.filter(e => !e.dead);

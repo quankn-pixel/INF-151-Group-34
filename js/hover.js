@@ -106,8 +106,11 @@ FE.module(function (FE) {
     IDS.forEach(id => {
       const info = cur => {
         const e = F().els[id], on = F().cur === id;
+        const fl = FOR.flow(id);
         return `<b>${id} ${kbd(key(id))}</b>${FOR.vname(id, e.tier)}, tier ${e.tier} of ${FOR.MAX_T}<br>${fmt(e.count)} held · +${fmt(FOR.rate(id))}/s`
-          + (on ? `<br>click: +${fmt(FOR.clickGain())}` : '') + `<br>production ×${FOR.mult(id).toFixed(1)}`
+          + (on ? `<br>momentum ×${FOR.momMult(id).toFixed(2)}: click the ${FOR.isStar() ? 'star' : 'vessel'} to raise it` : '') + `<br>production ×${FOR.mult(id).toFixed(1)}`
+          + (e.gems > 0 || fl.take > 0 ? `<br>${fmt(e.gems)} ${FOR.gemName(id)} · refiners +${fmt(fl.gems)}/s · catalysts +${fmt(fl.out)} ${id}/s` : '')
+          + `<br><span class="t-dim">${FOR.TRAITS[id].text}</span>`
           + (cur && !on ? `<br><span class="t-dim">Click, or press ${kbd(key(id))}, to go to this element.</span>` : '');
       };
       FE.tip($('ftab-' + id), () => info(true), 'right');
@@ -117,11 +120,12 @@ FE.module(function (FE) {
       const el = F().cur, e = F().els[el], c = FOR.tierCost(e.tier);
       if (c == null) return '';
       return `<b>${FOR.verb(el)}</b>Spend ${fmt(c)} ${ink(el)}: the ${FOR.vname(el, e.tier)} becomes a ${FOR.vname(el, e.tier + 1)}.<br>Each size multiplies all ${el} production by ${FE.STAR_MULT}.`
-        + (e.tier + 1 >= FOR.EXT_MIN ? '<br>You can then extinguish it for crystals.' : `<br><span class="t-dim">From tier ${FOR.EXT_MIN} you can extinguish a vessel for crystals.</span>`);
+        + (e.tier + 1 >= FOR.EXT_MIN ? `<br>You can then ${FOR.extWord()} it for crystals.` : `<br><span class="t-dim">From tier ${FOR.EXT_MIN} you can ${FOR.extWord()} it for crystals.</span>`);
     });
     FE.tip($('fz-ext'), () => {
       const el = F().cur, e = F().els[el], n = FOR.yieldOf(e.tier);
-      return `<b>Extinguish</b>You get ${plural(n, el + ' crystal')}.<br><span class="t-bad">You lose this vessel, the ${el} you hold and all ${el} builds.</span><br>`
+      const w = FOR.extWord();
+      return `<b>${w[0].toUpperCase() + w.slice(1)}</b>You get ${plural(n, el + ' crystal')}.<br><span class="t-bad">You lose this ${FOR.isStar() ? 'star' : 'vessel'}, the ${el} you hold and all ${el} builds.</span><br>`
         + (e.tier < FOR.MAX_T ? `A tier ${FOR.MAX_T} vessel gives ${FOR.yieldOf(FOR.MAX_T)} crystals.<br>` : '')
         + '<span class="t-dim">Crystals make units on layer 2. Click two times to confirm.</span>';
     });
@@ -132,9 +136,9 @@ FE.module(function (FE) {
       const x = c.textContent;
       if (x.startsWith('quest')) return '<b>Active quest</b>The time that is left. Open Quests to see the task, the reward and the price of failure.';
       if (x.startsWith('warm spell')) return '<b>Warm spell</b>A reward. All forest production is multiplied until the time runs out.';
-      if (x.startsWith('echo')) return '<b>Echo</b>A reward. Each of these clicks gathers six times as much.';
+      if (x.startsWith('echo')) return '<b>Echo</b>A reward. Each of these clicks builds six times the momentum.';
       if (x.startsWith('frost')) return '<b>Frost</b>The price of a failed quest. All forest production is ×0.4 until the time runs out.';
-      if (x.startsWith('damp')) return '<b>Damp wood</b>The price of a failed quest. Click power is ×0.25 until the time runs out.';
+      if (x.startsWith('damp')) return '<b>Damp wood</b>The price of a failed quest. Each click builds a quarter of the usual momentum until the time runs out.';
       if (x.includes('wisp')) return '<b>Wisps</b>Lights that drift across the forest. Click one for a burst of its element. They fade after a short time.';
       if (x.includes('shard')) return '<b>Shards</b>Paid by mini-games and kept for good. Spend them in the Workshop, in the Mini-games panel.';
       return '';

@@ -47,21 +47,23 @@
 #wm canvas { display: block; width: 100%; height: 100%; border-radius: 50%; }
 @media (max-width: 860px) { #wm { left: 10px; top: 8px; width: 60px; height: 60px; } }
 
-.panel.wm-panel { width: min(46em, 94vw); }
-.wm-wrap { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 24px; align-items: center; margin-top: 12px; text-align: left; }
-#wm-big { display: block; width: 100%; aspect-ratio: 1; }
-.wm-list h4 { margin: 12px 0 4px; font-weight: normal; font-size: .78em; letter-spacing: .12em; text-transform: uppercase; color: #8d9bc4; }
+/* the large map is the main thing in its panel: as big as the window allows (worldmap.js keeps it square), the list beside it */
+.panel.wm-panel { width: min(64em, 94vw); padding: 26px 34px; }
+.wm-wrap { display: grid; grid-template-columns: minmax(260px, 1.2fr) minmax(250px, 1fr); gap: 36px; align-items: center; margin-top: 16px; text-align: left; }
+#wm-big { display: block; width: min(100%, 58vh); aspect-ratio: 1; justify-self: center; }
+.wm-list h4 { margin: 18px 0 6px; font-weight: normal; font-size: .78em; letter-spacing: .12em; text-transform: uppercase; color: #8d9bc4; }
 .wm-list h4:first-child { margin-top: 0; }
-.wm-row { display: grid; grid-template-columns: 1.1em minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 3px 8px; border-radius: 6px; color: #8d9bc4; cursor: default; }
+.wm-row { display: grid; grid-template-columns: 1.1em minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 6px 10px; border-radius: 6px; color: #8d9bc4; cursor: default; }
 .wm-row:hover { background: rgba(190, 205, 255, .1); }
 .wm-row i { font-style: normal; text-align: center; }
 .wm-row em { font-style: normal; font-size: .85em; }
 .wm-row.on { color: #e9eefc; } .wm-row.on i, .wm-row.on em { color: #9fe8c0; }
 .wm-row.next { color: #ffe6a8; } .wm-row.next i, .wm-row.next em { color: #ffd36b; }
-.wm-key { margin-top: 14px !important; font-size: .85em !important; }
+.wm-key { margin-top: 20px !important; font-size: .85em !important; }
 .wm-key i { display: inline-block; width: .7em; height: .7em; margin-right: .35em; border-radius: 50%; border: 1px solid transparent; vertical-align: -.03em; }
 .wm-key .k-here { background: #fff; } .wm-key .k-next { border-color: #ffd36b; box-shadow: 0 0 6px #ffd36b; } .wm-key .k-on { background: #6fe3a3; } .wm-key .k-off { background: #0c1124; border-color: rgba(170, 190, 255, .4); }
-@media (max-width: 640px) { .wm-wrap { grid-template-columns: minmax(0, 1fr); } #wm-big { max-width: 230px; margin: 0 auto; } }
+@media (max-height: 720px) { .wm-row { padding: 3px 10px; } .wm-list h4 { margin: 10px 0 4px; } .wm-key { margin-top: 12px !important; } }   /* a short window: the list closes up so the panel needs less scrolling */
+@media (max-width: 760px) { .panel.wm-panel { padding: 22px 20px; } .wm-wrap { grid-template-columns: minmax(0, 1fr); gap: 18px; } #wm-big { width: min(100%, 320px); } }
 
 /* ---------- 4. one look for every layer ---------- */
 /* the forest: the same glass panels, labels, tabs, cards and buttons as the star layer (space.css) */

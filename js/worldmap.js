@@ -84,14 +84,15 @@ FE.module(function (FE) {
     return [ox, oy, mid + tilt];
   }
   function draw(c, size, big) {
-    const R = size / 2 * (big ? .84 : .8), lw = big ? 1.4 : 1;
+    const u = big ? Math.max(1, size / 300) : 1;                     // the large map grows with the window: lines, gems and numbers grow with it
+    const R = size / 2 * (big ? .84 : .8), lw = big ? 1.4 * Math.min(u, 1.5) : 1;
     c.clearRect(0, 0, size, size);
     c.save(); c.translate(size / 2, size / 2);
     c.lineJoin = 'round';
 
     // the share restored, round the edge
-    const er = size / 2 - (big ? 4 : 2.5), pr = progress();
-    c.lineWidth = big ? 3 : 2; c.strokeStyle = 'rgba(170,190,255,.16)'; c.beginPath(); c.arc(0, 0, er, 0, TAU); c.stroke();
+    const er = size / 2 - (big ? 4 * u : 2.5), pr = progress();
+    c.lineWidth = big ? 3 * u : 2; c.strokeStyle = 'rgba(170,190,255,.16)'; c.beginPath(); c.arc(0, 0, er, 0, TAU); c.stroke();
     if (pr > 0) { c.strokeStyle = rgba(LINE, .9); c.lineCap = 'round'; c.beginPath(); c.arc(0, 0, er, -Math.PI / 2, -Math.PI / 2 + TAU * pr); c.stroke(); c.lineCap = 'butt'; }
 
     for (const p of pieces()) {
@@ -133,21 +134,21 @@ FE.module(function (FE) {
         shape(c, p, R, k); c.lineWidth = lw * 1.6; c.strokeStyle = rgba(NEXT, .55 + .45 * pu); c.shadowColor = NEXT; c.shadowBlur = (big ? 10 : 6) * pu; c.stroke(); c.shadowBlur = 0;
       }
       if (p.gem) {                                                                              // a crystal has come out of this element
-        const rr = (p.r0 + p.r1) / 2 * R, gx = ox + Math.cos(mid) * rr, gy = oy + Math.sin(mid) * rr, g = big ? 6 : 3.2;
+        const rr = (p.r0 + p.r1) / 2 * R, gx = ox + Math.cos(mid) * rr, gy = oy + Math.sin(mid) * rr, g = big ? 6 * u : 3.2;
         c.fillStyle = FE.PAL[p.el].core; c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = big ? 1 : .7;
         c.beginPath(); c.moveTo(gx, gy - g); c.lineTo(gx + g * .62, gy); c.lineTo(gx, gy + g); c.lineTo(gx - g * .62, gy); c.closePath(); c.fill(); c.stroke();
       }
       if (big && p.kind === 'map') {                                                            // the large map numbers the battlefields
         const rr = (p.r0 + p.r1) / 2 * R;
-        c.fillStyle = a > .5 ? '#04130c' : p.next ? NEXT : 'rgba(205,215,245,.75)'; c.font = '600 13px "Times New Roman", serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillStyle = a > .5 ? '#04130c' : p.next ? NEXT : 'rgba(205,215,245,.75)'; c.font = `600 ${Math.round(13 * u)}px "Times New Roman", serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
         c.fillText(String(p.idx + 1), ox + Math.cos(mid) * rr, oy + Math.sin(mid) * rr);
       }
     }
     const h = here();
     if (h) {                                                                                     // you are here
-      const pu = (T * .9) % 1, x = h[0] * R, y = h[1] * R, r = big ? 4 : 2.4;
+      const pu = (T * .9) % 1, x = h[0] * R, y = h[1] * R, r = big ? 4 * u : 2.4;
       c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
-      c.strokeStyle = `rgba(255,255,255,${.8 * (1 - pu)})`; c.lineWidth = lw; c.beginPath(); c.arc(x, y, r + (big ? 12 : 7) * pu, 0, TAU); c.stroke();
+      c.strokeStyle = `rgba(255,255,255,${.8 * (1 - pu)})`; c.lineWidth = lw; c.beginPath(); c.arc(x, y, r + (big ? 12 * u : 7) * pu, 0, TAU); c.stroke();
     }
     c.restore();
   }
@@ -260,6 +261,7 @@ FE.module(function (FE) {
     if (big) {
       const d = Math.min(2, devicePixelRatio || 1), w = big.clientWidth;
       if (w) {
+        if (Math.abs(big.clientHeight - w) > 1) big.style.height = w + 'px';     // always square, also in a browser without CSS aspect-ratio
         if (big.width !== Math.round(w * d)) big.width = big.height = Math.round(w * d);
         const c = big.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0);
         hover = overBig ? overBig.id : null; draw(c, w, true);
