@@ -77,7 +77,10 @@ FE.module(function (FE) {
       const a = b.dataset.act;
       if (a === 'exo') FE.goExotic(); else if (a === 'extend') FE.extendHole(); else if (a === 'amplify') FE.amplifyHole(); else if (a === 'ignite') FE.reignite(+b.dataset.tier);
     });
-    $('testing-btn').addEventListener('click', () => FE.testingUnlock());          // TESTING ONLY
+    $('testing-btn').addEventListener('click', () => {                              // TESTING ONLY (it sits in the settings menu)
+      $('settings-close').click();                                                  // close the menu first, so the toast and layer 2 are seen
+      FE.testingUnlock();
+    });
     $('nav-up').addEventListener('click', () => FE.goto(2));
     $('nav-down').addEventListener('click', () => FE.goto(1));
 
@@ -106,7 +109,7 @@ FE.module(function (FE) {
       $('store-rows').appendChild(r);
     });
 
-    // layer 2: two tabs on the left (army / stardust), units on the right
+    // layer 2: two tabs on the left (army / echoes), units on the right
     const setTab = t => {
       $('pane-army').hidden = t !== 'army'; $('pane-dust').hidden = t !== 'stardust';
       if (t === 'army') FE.scatterDots();
@@ -157,6 +160,17 @@ FE.module(function (FE) {
       }
     }
     return b.join('');
+  }
+
+  // The condense panel sits under the star (space.css), but it must never run into the condense circle at the bottom of the
+  // page: on a short screen, or with a row of antimatter buttons, it moves up over the star's glow instead.
+  function fitCond() {
+    const cd = $('cond');
+    if (FE.view !== 1 || $('cbtn').hidden || matchMedia('(max-width: 860px)').matches) { if (cd.style.top) cd.style.top = ''; return; }
+    const sh = $('stage').clientHeight, sr = FE.core.radius() * FE.core.s;
+    const natural = sh / 2 + sr * 1.3 + 52, limit = $('altar').offsetTop - 10 - cd.offsetHeight;
+    const t = Math.round(Math.max(sh / 2 + sr * 1.05, Math.min(natural, limit))) + 'px';
+    if (cd.style.top !== t) cd.style.top = t;
   }
 
   FE.render = function () {
@@ -211,6 +225,7 @@ FE.module(function (FE) {
       text('btn-collapse', armed ? 'click again: the star and all progress are lost' : `collapse the star: +${yc} ${el} crystal${yc === 1 ? '' : 's'}`);
     }
     put($('exo-btns'), exoButtons(s, e, el));
+    fitCond();
 
     // builds (right)
     Object.keys(FE.UPS).forEach(k => {
@@ -249,10 +264,11 @@ FE.module(function (FE) {
 
     // layer 2: the link is grey until the first crystal, then white; and the crystal counts
     const up = $('nav-up');
-    up.hidden = FE.view !== 1;
+    up.hidden = FE.view !== 1 || !s.layer2;                       // no link to a layer that is not open yet
     up.classList.toggle('unlocked', s.layer2);
     up.setAttribute('aria-disabled', String(!s.layer2));
-    FE.ELEMENTS.forEach(({ id }) => text('cr-' + id, `${id} crystals: ${FE.fmt(s.crystals[id])}`));
+    FE.ELEMENTS.forEach(({ id }) => { const el = $('cr-' + id), h = `${id} crystals: ${FE.fmt(s.crystals[id])}${FE.gemHtml(id)}`; if (el._h !== h) { el._h = h; el.innerHTML = h; } });
+    { const el = $('echo-total'), h = `Echoes: ${FE.fmt(s.stardust)}${FE.echoIcon}`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
     FE.renderHud();
     FE.renderPanel();
     FE.renderArmy();

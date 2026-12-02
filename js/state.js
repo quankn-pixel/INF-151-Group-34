@@ -14,15 +14,16 @@ FE.module(function (FE) {
       crystals: Object.fromEntries(ids.map(k => [k, 0])),
       layer2: false,        // the first crystal opens layer 2
       units: Object.fromEntries(ids.map(k => [k, 0])),   // layer 2: how many of each tier 1 unit you have
-      stardust: 0,          // spent on the skill tree; units grant it when they die in combat (and orbiting bodies, see below)
+      stardust: 0,          // (shown to the player as Echoes) spent on the skill tree; units grant it when they die in combat (and orbiting bodies, see below)
       affinity: Object.fromEntries(ids.map(k => [k, false])),   // Elemental Affinity, per element: permanent, never reset
-      stabilizer: false,    // Star Stabilizer (reward for Breach the Surface): stars may reach tier 4
+      stabilizer: false,    // Star Stabilizer: stars may reach tier 4 (no map gives it for now: the map rewards are placeholders)
       cleared: {},          // maps beaten
       mapProg: {},          // what you have already destroyed on a map you have not cleared yet (see combat.js)
       target: null,         // the map Venture Forth sends you to. null = the first map not cleared yet (the arrows under Venture Forth set it: testing only)
       expedition: null,     // units currently out in combat ({air: n, ...}); a reload while this is set counts as a retreat
       expStarted: false,    // false while the battle is waiting for a click: closing the page then hands the units back instead
       skills: {},           // skill tree nodes bought (permanent)
+      testing: false,       // the TESTING ONLY button in the settings menu was pressed: the map arrows under Venture Forth are shown
       // ---- layer 1 extras ----
       buys: 0,              // upgrades bought, ever (quests and mini-games open after a few)
       antimatter: 0,        // from neutron stars and black holes; buys a head start (FE.reignite)
@@ -61,6 +62,8 @@ FE.module(function (FE) {
   };
   // the map Venture Forth sends you to: the one the testing arrows picked, otherwise the first map not cleared (or the last, once all are)
   FE.firstOpenMap = () => { const i = FE.MAPS.findIndex(m => !S().cleared[m.id]); return i < 0 ? FE.MAPS.length - 1 : i; };
+  // testing tools (the map arrows under Venture Forth) are on after TESTING ONLY is pressed, or with game.html?dev
+  FE.testingOn = () => FE.DEV || !!S().testing;
   FE.targetIdx = () => { const t = S().target; return Number.isInteger(t) && t >= 0 && t < FE.MAPS.length ? t : FE.firstOpenMap(); };
 
   // ---- quest punishments and rewards that change the numbers ----

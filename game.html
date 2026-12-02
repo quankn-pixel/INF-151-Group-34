@@ -6,34 +6,35 @@
 <title>Four Elements</title>
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/space.css">
+<link rel="stylesheet" href="css/polish.css">   <!-- last: hover info, the slow start, the mini-map, one look for every layer -->
 </head>
 <body>
 
 <div id="pages">
 
-  <!-- ===== layer 2: above layer 1. Left: army / stardust tabs. Right: units. ===== -->
+  <!-- ===== layer 2: above layer 1. Left: army / echoes tabs. Right: units. ===== -->
   <section class="page" id="page2" aria-label="layer 2" aria-hidden="true">
     <div class="l2-left">
       <div class="l2-tabs" role="tablist">
         <button class="l2-tab active" id="l2t-army" type="button" role="tab" aria-selected="true">Army</button>
-        <button class="l2-tab" id="l2t-stardust" type="button" role="tab" aria-selected="false">Stardust</button>
+        <button class="l2-tab" id="l2t-stardust" type="button" role="tab" aria-selected="false">Echoes</button>
       </div>
+      <div class="echo-total" id="echo-total"></div>
       <div class="l2-pane" id="pane-army">
         <canvas id="army-cv" aria-hidden="true"></canvas>
         <div class="crystals" id="crystals"></div>
       </div>
       <div class="l2-pane" id="pane-dust" hidden>
-        <div class="dust-n" id="dust-n"></div>
         <div class="tree" id="tree"></div>
       </div>
     </div>
     <div class="l2-right">
-      <h2 class="tier-label">Tier 1 Units <span>(1 stardust on death)</span></h2>
+      <h2 class="tier-label">Tier 1 Units <span>(1 echo on death)</span></h2>
       <div class="units" id="units"></div>
       <div class="venture">
         <button class="el wide" id="btn-venture" type="button" aria-describedby="venture-tip">Venture Forth</button>
-        <span class="tip" id="venture-tip" role="tooltip">All units are sent into combat. <b>Units killed in combat are lost for good</b>, but grant stardust when they die.</span>
-        <!-- TESTING ONLY: the arrows pick which map Venture Forth goes to (see FE.cycleTarget in army.js). Shown once the first map is beaten. -->
+        <span class="tip" id="venture-tip" role="tooltip">All units are sent into combat. <b>Units killed in combat are lost for good</b>, but grant echoes when they die.</span>
+        <!-- TESTING ONLY: the arrows pick which map Venture Forth goes to (see FE.cycleTarget in army.js). Shown once TESTING ONLY is pressed in settings. -->
         <div class="target" id="tgt" hidden>
           <button class="arrow" id="tgt-prev" type="button" aria-label="Previous map">&#9664;&#xFE0E;</button>
           <span class="t-name" id="tgt-name"></span>
@@ -111,19 +112,51 @@
 
 <div class="footer" id="footer">
   <span style="margin-right:auto"><button class="link" id="back-btn" type="button">&larr; back.</button></span>
-  <span class="size">text size
-    <button class="link" id="size-down" type="button" aria-label="Smaller text">&minus;</button>
-    <button class="link" id="size-up" type="button" aria-label="Larger text">+</button>
-  </span>
   <span id="save-status">not saved yet.</span>
-  <span id="restart-wrap"><button class="link" id="restart-btn" type="button">restart.</button></span>
-  <span class="confirm" id="restart-confirm" hidden>
-    <span>lose everything?</span>
-    <button class="link" id="restart-yes" type="button">yes.</button>
-    <button class="link" id="restart-no" type="button">no.</button>
-  </span>
-  <!-- TESTING ONLY: opens layer 2 with no animation and gives 100 of every crystal each press (FE.testingUnlock in game.js) -->
-  <button class="link testing" id="testing-btn" type="button">TESTING ONLY</button>
+  <button class="link" id="settings-btn" type="button" aria-haspopup="dialog">settings.</button>
+</div>
+
+<!-- settings: music and sound (audio.js), text size and restart (controls.js) -->
+<div class="modal" id="settings" hidden>
+  <div class="panel set-box" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <h3 id="settings-title">Settings</h3>
+    <div class="set-row">
+      <button class="link" id="music-btn" type="button" aria-pressed="true">music on.</button>
+      <input type="range" id="music-vol" min="0" max="100" step="5" value="100" aria-label="Music volume">
+      <span class="set-val" id="music-val">100%</span>
+    </div>
+    <div class="set-row">
+      <button class="link" id="sound-btn" type="button" aria-pressed="true">sound on.</button>
+      <input type="range" id="sound-vol" min="0" max="100" step="5" value="100" aria-label="Sound effects volume">
+      <span class="set-val" id="sound-val">100%</span>
+    </div>
+    <div class="set-row">
+      <span>text size</span>
+      <span class="size-btns">
+        <button class="link" id="size-down" type="button" aria-label="Smaller text">&minus;</button>
+        <button class="link" id="size-up" type="button" aria-label="Larger text">+</button>
+      </span>
+    </div>
+    <div class="set-row">
+      <button class="link" id="hints-btn" type="button" aria-pressed="true">hints on.</button>
+      <span class="set-note hint-note">a short note when a new part of the game appears.</span>
+    </div>
+    <!-- TESTING ONLY: opens layer 2 with no animation, gives 100 of every crystal each press and turns on the map arrows under
+         Venture Forth (FE.testingUnlock in game.js). Delete this row before release. -->
+    <div class="set-row">
+      <span class="wide"><button class="link testing" id="testing-btn" type="button">TESTING ONLY</button>
+        <span class="set-note">opens layer 2, gives 100 of every crystal, and lets you pick maps with the arrows under Venture Forth.</span></span>
+    </div>
+    <div class="set-row">
+      <span class="wide" id="restart-wrap"><button class="link" id="restart-btn" type="button">restart.</button></span>
+      <span class="confirm wide" id="restart-confirm" hidden>
+        <span>lose everything?</span>
+        <button class="link" id="restart-yes" type="button">yes.</button>
+        <button class="link" id="restart-no" type="button">no.</button>
+      </span>
+    </div>
+    <div class="btns"><button class="el" id="settings-close" type="button">Close</button></div>
+  </div>
 </div>
 
 <canvas id="nova" aria-hidden="true"></canvas>
@@ -147,6 +180,12 @@
 <script src="js/ui.js"></script>
 <script src="js/forest.js"></script>       <!-- ADD: after ui.js, before controls.js -->
 <script src="js/forestplay.js"></script>
+<script src="js/hover.js"></script>         <!-- hover info for every layer -->
+<script src="js/worldmap.js"></script>      <!-- the mini-map; after hover.js -->
+<script src="js/buildings.js"></script>     <!-- layer 2, left of the army: the building map; after worldmap.js -->
+<script src="js/restore.js"></script>       <!-- layer 2, right of the army: the restoration of the world; after buildings.js -->
+<script src="js/onboard.js"></script>       <!-- the slow start; after hover.js and worldmap.js -->
+<script src="js/audio.js"></script>         <!-- after forestplay.js: it listens to the other files -->
 <script src="js/controls.js"></script>
 <script src="js/game.js"></script>
 </body>

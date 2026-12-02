@@ -10,6 +10,8 @@ FE.module(function (FE) {
   const rgba = (h, a) => { const [r, g, b] = rgb(h); return `rgba(${r},${g},${b},${a})`; };
   const text = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 
+  // dot sizes follow the combat sizes (UNITS size), measured from the smallest kind, which keeps the size every dot used to have
+  const SZ = {}; { const min = Math.min(...FE.UNITS.map(u => u.size || 1)); FE.UNITS.forEach(u => { SZ[u.id] = (u.size || 1) / min; }); }
   const dots = [], spr = {};
   let cv, ctx, W = 0, H = 0, T = 0, prev = performance.now(), scatter = false;
 
@@ -51,11 +53,24 @@ FE.module(function (FE) {
     });
   }
 
-  FE.buyUnit = function (id) {
-    const s = FE.state, u = FE.UNITS.find(x => x.id === id);
-    if (!u || s.crystals[id] < 1) return;
-    s.crystals[id]--; s.units[id] += u.per;
-    if (W > 0 && !$('pane-army').hidden) { let n = have(id); for (let i = 0; i < u.per && n < CAP; i++, n++) spawn(id, true); }
+  // how many crystals one click spends: 1, or 10 while shift is held, or 100 while ctrl is held (ctrl wins if both are down)
+  let held = { shift: false, ctrl: false };
+  const buyQty = m => (m || held).ctrl ? 100 : (m || held).shift ? 10 : 1;
+  const buyLabel = id => { const q = buyQty(); return `${q} ${id} crystal${q === 1 ? '' : 's'}`; };
+  function refreshBuy() {                                  // the button text and whether it can be pressed follow the keys
+    const q = buyQty();
+    FE.UNITS.forEach(({ id }) => {
+      const b = $('ub-' + id); if (!b) return;
+      text(b, buyLabel(id));
+      const off = FE.state.crystals[id] < q; if (b.disabled !== off) b.disabled = off;
+    });
+  }
+
+  FE.buyUnit = function (id, q) {
+    const s = FE.state, u = FE.UNITS.find(x => x.id === id), n = q || 1;
+    if (!u || s.crystals[id] < n) return;
+    s.crystals[id] -= n; s.units[id] += u.per * n;
+    if (W > 0 && !$('pane-army').hidden) { let c = have(id); for (let i = 0; i < u.per * n && c < CAP; i++, c++) spawn(id, true); }
     FE.render(); FE.save();
   };
 
@@ -88,14 +103,16 @@ FE.module(function (FE) {
     ctx.clearRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'lighter';
     for (const d of dots) {
-      const k = clamp(d.age / .9, 0, 1), e = easeOut(k), pulse = .75 + .25 * Math.sin(T * 1.6 + d.p), c = FE.PAL[d.el].glow, sp = sprite(d.el);
-      const gr = 15 * (1 + (1 - e) * 1.8);                                              // the glow starts wide and settles
+      const k = clamp(d.age / .9, 0, 1), e = easeOut(k), pulse = .75 + .25 * Math.sin(T * 1.6 + d.p), c = FE.PAL[d.el].glow, sp = sprite(d.el), m = SZ[d.el];
+      const gr = 15 * m * (1 + (1 - e) * 1.8);                                          // the glow starts wide and settles
       ctx.globalAlpha = clamp(.3 * pulse * (.3 + .7 * e) + (1 - e) * .55, 0, 1);
       ctx.drawImage(sp, d.x - gr, d.y - gr, gr * 2, gr * 2);
-      ctx.globalAlpha = .55 + .3 * pulse;
-      const cr = 5 * e + .5; ctx.drawImage(sp, d.x - cr, d.y - cr, cr * 2, cr * 2);
-      ctx.globalAlpha = clamp(.55 + .35 * e, 0, 1); ctx.fillStyle = '#fff';
-      ctx.beginPath(); ctx.arc(d.x, d.y, 1.7 * e, 0, TAU); ctx.fill();
+      ctx.globalAlpha = .45 + .25 * pulse;
+      const cr = (5 * e + .5) * m; ctx.drawImage(sp, d.x - cr, d.y - cr, cr * 2, cr * 2);
+      ctx.globalCompositeOperation = 'source-over';                                     // the dot itself is the element's colour, not white
+      ctx.globalAlpha = clamp(.7 + .3 * e, 0, 1); ctx.fillStyle = c;
+      ctx.beginPath(); ctx.arc(d.x, d.y, 1.7 * m * e, 0, TAU); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter';
       if (k < 1) {                                                                       // the ring that closes in
         ctx.globalAlpha = 1; ctx.strokeStyle = rgba(c, .8 * Math.sin(k * Math.PI)); ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.arc(d.x, d.y, 4 + 38 * (1 - e), 0, TAU); ctx.stroke();
@@ -111,18 +128,55 @@ FE.module(function (FE) {
     T += dt; sync(); if (scatter) doScatter(); update(dt); draw();
   }
 
+  // ---- the unit page: stat lines with shimmering keywords, in the look of the Unit Keyword Shimmer mock-up ----
+  // *words between stars* become keywords: the unit's colour at rest, with a soft light band that sweeps across when you hover the
+  // unit and every few seconds on its own. Water's also glows while the band passes. (--a rest colour, --h2 the light of the band.)
+  const KW = {
+    air:   { a: '#aee0f7', h2: '#f4fbff', g: '#8fd3f5' },
+    water: { a: '#6fb3ff', h2: '#a9d2ff', g: '#3d8bf0', glow: true },
+    earth: { a: '#e2ad6e', h2: '#f8dba8', g: '#e2ad6e' },
+    fire:  { a: '#ff875a', h2: '#ffcbb0', g: '#ff5a2e' }
+  };
+  const md = s => s.replace(/\*(.+?)\*/g, '<span class="kw">$1</span>');
+  const statHtml = u => {
+    const st = FE.unitStats(u.id), kw = (id, t) => u.id === id ? `<span class="kw">${t}</span>` : t;
+    let x = '';
+    if (u.per > 1) { const w = FE.NUM_WORD(u.per); x = `<span>${md(`*${w[0].toUpperCase() + w.slice(1)}*`)} <i class="ic"></i> per ${FE.gemHtml(u.id)}</span>`; }
+    else if (u.id === 'water') x = `<span>${md(`*heal ${FE.COMBAT.healAmount}*`)}</span>`;
+    return `<span>${kw('earth', `health ${st.hp}`)} · ${kw('fire', `attack ${st.atk}`)}</span>${x ? ' · ' + x : ''}`;
+  };
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function shimmer(row, id) {
+    const k = KW[id], f0 = 'drop-shadow(0 0 0 rgba(0,0,0,0))', fb = `drop-shadow(0 0 5px ${k.g}99)`;
+    row._play = () => {
+      if (reduceMotion || FE.view !== 2) return;
+      row.querySelectorAll('.kw').forEach(w => {
+        if (w._an) w._an.cancel();
+        w._an = !k.glow ? w.animate([{ backgroundPosition: '100% 0' }, { backgroundPosition: '0% 0' }], { duration: 1300, easing: 'ease-in-out' })
+          : w.animate([{ backgroundPosition: '100% 0', filter: f0 }, { filter: fb, offset: .5 }, { backgroundPosition: '0% 0', filter: f0 }], { duration: 1300, easing: 'ease-in-out' });
+      });
+    };
+    row.addEventListener('pointerenter', row._play);
+    return row;
+  }
+
   FE.buildArmy = function () {
     cv = $('army-cv'); ctx = cv.getContext('2d');
     new ResizeObserver(size).observe(cv); size();
     FE.UNITS.forEach(u => {
       const r = document.createElement('div');
       r.className = 'unit'; r.dataset.el = u.id; r.id = 'unit-' + u.id;
-      r.innerHTML = `<span class="u-name">${u.name}</span><span class="u-stat" id="us-${u.id}"></span><span class="u-desc">${FE.unitBlurb(u)}</span>`
+      const k = KW[u.id]; r.style.setProperty('--a', k.a); r.style.setProperty('--h2', k.h2);
+      r.innerHTML = `<span class="u-name">${u.name}</span><span class="u-stat" id="us-${u.id}"></span><span class="u-desc">${md(FE.unitBlurb(u))}</span>`
         + `<span class="u-n" id="un-${u.id}">0</span><button class="el" id="ub-${u.id}" type="button">1 ${u.id} crystal</button>`;
-      r.querySelector('button').addEventListener('click', () => FE.buyUnit(u.id));
-      $('units').appendChild(r);
+      r.querySelector('button').addEventListener('click', e => FE.buyUnit(u.id, buyQty(e)));
+      $('units').appendChild(r); shimmer(r, u.id);
     });
+    FE.UNITS.forEach((u, i) => setTimeout(() => { $('unit-' + u.id)._play(); setInterval($('unit-' + u.id)._play, 4200); }, 600 + i * 350));
     $('btn-venture').addEventListener('click', () => FE.venture());
+    const keys = e => { const h = { shift: e.shiftKey, ctrl: e.ctrlKey }; if (h.shift !== held.shift || h.ctrl !== held.ctrl) { held = h; refreshBuy(); } };
+    window.addEventListener('keydown', keys); window.addEventListener('keyup', keys);
+    window.addEventListener('blur', () => { held = { shift: false, ctrl: false }; refreshBuy(); });
     $('tgt-prev').addEventListener('click', () => FE.cycleTarget(-1));            // TESTING ONLY
     $('tgt-next').addEventListener('click', () => FE.cycleTarget(1));
     requestAnimationFrame(frame);
@@ -139,17 +193,15 @@ FE.module(function (FE) {
 
   FE.renderArmy = function () {
     FE.UNITS.forEach(({ id }) => {
-      const st = FE.unitStats(id);
-      text($('us-' + id), `health ${st.hp} · attack ${st.atk}`);
+      { const el = $('us-' + id), h = statHtml(FE.UNITS.find(x => x.id === id)); if (el._h !== h) { el._h = h; el.innerHTML = h; } }
       text($('un-' + id), FE.fmt(FE.state.units[id]));
-      const b = $('ub-' + id), off = FE.state.crystals[id] < 1;
-      if (b.disabled !== off) b.disabled = off;
     });
+    refreshBuy();
     const v = $('btn-venture'), none = FE.UNITS.every(u => !FE.state.units[u.id]);
     if (v.disabled !== none) v.disabled = none;
 
-    // the target map, listed under Venture Forth once the first map is beaten (the arrows are TESTING ONLY, see cycleTarget)
-    const tg = $('tgt'), shown = !!FE.state.cleared[FE.MAPS[0].id];
+    // the target map, listed under Venture Forth once TESTING ONLY has been pressed (the arrows are TESTING ONLY, see cycleTarget)
+    const tg = $('tgt'), shown = FE.testingOn();
     if (tg.hidden === shown) tg.hidden = !shown;
     if (shown) {
       const i = FE.targetIdx();
