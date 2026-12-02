@@ -46,7 +46,7 @@ FE.module(function (FE) {
   // a wall is a thin curve across the whole height of the map. Its ends bend back toward the left, so it cups your units.
   const wallX = (e, y) => { const u = (y - map.height / 2) / (map.height / 2); return e.cx + (e.sgn || -1) * map.bow * u * u; };
   function makeWall(w, i) {
-    const e = { kind: 'wall', i, hp: w.hp, max: w.hp, atk: 0, cx: map.width * w.at, pts: [], flash: 0, dead: false, deadT: 0, thick: w.thick || 1, sgn: w.curve === 'right' ? 1 : -1, flag: !!w.flag, labelGap: w.labelGap || 0 };
+    const e = { kind: 'wall', i, hp: w.hp, max: w.hp, atk: 0, cx: map.width * w.at, pts: [], flash: 0, dead: false, deadT: 0, thick: w.thick || 1, sgn: w.curve === 'right' ? 1 : -1, flag: !!w.flag, runes: !!w.runes, labelGap: w.labelGap || 0 };
     for (let k = 0; k <= 32; k++) { const y = map.height * k / 32; e.pts.push([wallX(e, y), y]); }
     return e;
   }
@@ -129,8 +129,10 @@ FE.module(function (FE) {
     $('c-title').textContent = map.name;
     $('c-pause').textContent = 'Pause'; $('c-speed').innerHTML = CFG.speeds[0] + '&times;'; $('c-paused').hidden = true;
     closePanel();
-    $('c-start').hidden = false;                                                    // nothing happens until it is clicked
-    armedAt = performance.now() + 1000;                                             // (a click that lands while the screen is still sliding over is ignored)
+    const cs = $('c-start');
+    cs.hidden = false; cs.classList.add('wait');                                    // nothing happens until it is clicked. While the screen slides over it is invisible and lets clicks through,
+    armedAt = performance.now() + 1000;                                             // so the words never show before a click would count (a click during the slide used to be swallowed)
+    setTimeout(() => { if (C.active && map === m && !started) cs.classList.remove('wait'); }, 1000);
     FE.goto(3);
     fit(); drawTags();
     setTimeout(() => { if (C.active && map === m && !started) $('c-start').focus({ preventScroll: true }); }, 950);
@@ -139,7 +141,7 @@ FE.module(function (FE) {
   function startBattle() {
     if (!C.active || started || over || performance.now() < armedAt) return;
     started = true; running = true; FE.state.expStarted = true;
-    $('c-start').hidden = true;
+    $('c-start').hidden = true; $('c-start').classList.remove('wait');
     FE.save();
   }
 
@@ -189,12 +191,10 @@ FE.module(function (FE) {
       s.cleared[map.id] = true;
       delete s.mapProg[map.id];                                      // the whole map is cleared: everything comes back next time (for testing; Venture Forth moves on anyway)
       s.target = null;                                               // Venture Forth goes to the next map not cleared
-      let reward = null;
-      if (first && map.reward) { reward = FE.REWARDS[map.reward]; if (map.reward === 'stabilizer') s.stabilizer = true; }
       FE.save(); FE.render();
-      const rewardHtml = reward ? `<div class="reward"><b>${reward.name}</b>${reward.desc}</div>`
-        : map.reward ? `<p class="dim">${FE.REWARDS[map.reward].name} (already claimed)</p>`
-        : '';                                                                    // (maps marked placeholder have no reward yet: nothing is shown)
+      const rewardHtml = !map.reward ? ''                                        // (invasion fights have no reward slot)
+        : first ? `<div class="reward"><b>&lt;insert reward here&gt;</b></div>`  // no map gives a real reward yet: every one shows this placeholder
+        : `<p class="dim">&lt;insert reward here&gt; (already claimed)</p>`;
       panel(`<h3>${map.title}</h3>
         <p>echoes gained: <span class="dust">${FE.fmt(dustGained)}</span>${FE.echoIcon}</p>
         ${roster.length ? `<p class="dim">${dustGained === 0 ? 'every unit survived.' : `${roster.length} unit${roster.length === 1 ? '' : 's'} survived.`}</p>` : '<p class="dim">no one survived.</p>'}
@@ -204,9 +204,7 @@ FE.module(function (FE) {
         <p class="dim">Back keeps your surviving units.</p>`);
       $('p-back').onclick = leave;
       if ($('p-next')) $('p-next').onclick = () => {
-        if (next) { C.active = false; ventureTo(idx + 1); return; }          // the survivors go straight on to the next map
-        panel(`<h3>Demo complete</h3><p>You beat the current demo.</p><p class="dim">The next map is not built yet. Your surviving units are safe.</p><div class="btns"><button class="el" id="p-back2" type="button">Back</button></div>`);
-        $('p-back2').onclick = leave;
+        C.active = false; ventureTo(idx + 1);                                // the survivors go straight on to the next map (the button only exists when there is one)
       };
     } else {
       s.expedition = null; s.expStarted = false; FE.save(); FE.render();
@@ -221,7 +219,7 @@ FE.module(function (FE) {
   // the end-of-fight table: enemies killed on the left, damage to walls on the right. The biggest wall on the map is the main wall,
   // the others are auxiliary walls (numbered from the left).
   function report() {
-    const names = { sleeper: 'sleeper', brute: 'brute', stick: 'stick fighter', mage: 'mage', giant: 'giant', archer: 'archer', cannon: 'cannon' };
+    const names = { sleeper: 'sleeper', brute: 'brute', stick: 'stick fighter', mage: 'mage', giant: 'giant', golem: 'golem', primordial: 'primordial', archer: 'archer', cannon: 'cannon' };
     const k = Object.keys(kills).map(t => `${kills[t]} ${names[t] || t}${kills[t] === 1 ? '' : 's'}`);
     const walls = enemies.filter(e => e.kind === 'wall'), main = walls.reduce((b, e) => !b || e.max > b.max ? e : b, null);
     const aux = walls.filter(e => e !== main).sort((x, y) => x.cx - y.cx);
@@ -501,6 +499,7 @@ FE.module(function (FE) {
     const wall = alive.reduce((b, e) => e.kind === 'wall' && (!b || e.cx < b.cx) ? e : b, null);   // the first wall still standing stops everyone
     chooseTarget(alive, wall, dt);
     const solid = alive.filter(e => e.kind !== 'wall');
+    const noFoes = !map.enemies.some(e => e.type !== 'wall');          // Breach the Surface, the empty maps and the wall-only maps
 
     // separation grid
     const grid = new Map(), G = CFG.sepDist * 1.2;                    // (the grid cell is as wide as the biggest unit needs)
@@ -508,7 +507,8 @@ FE.module(function (FE) {
 
     for (const u of units) {
       let wx = 0, wy = 0, inRange = false;
-      if (target) {
+      if (!target) { if (noFoes) wx = CFG.unitSpeed; }                // nothing left to fight: on a map with no enemies (only walls, or nothing) units head for the right wall; on any other map they stop
+      else {
         if (target.kind === 'wall') {
           const p = nearest(target, u.x, u.y), d = p.d;
           if (d > CFG.approach) { wx = (p.x - u.x) / d * CFG.unitSpeed; wy = (p.y - u.y) / d * CFG.unitSpeed; }
@@ -577,6 +577,38 @@ FE.module(function (FE) {
     ox = (cw - map.width * sc) / 2; oy = (ch - map.height * sc) / 2;
   }
 
+  // runes (Elder Futhark style): polylines in a box from -1 to 1 tall and -.5 to .5 wide, carved in a row along a wall that has `runes`
+  const RUNES = [
+    [[[-.3, -1], [-.3, 1]], [[-.3, -.35], [.4, -.9]], [[-.3, .1], [.4, -.45]]],
+    [[[-.35, 1], [-.35, -1], [.35, -.35], [.35, 1]]],
+    [[[-.3, -1], [-.3, 1]], [[-.3, -.5], [.4, 0], [-.3, .5]]],
+    [[[-.3, -1], [-.3, 1]], [[-.3, -1], [.4, -.4]], [[-.3, -.2], [.4, .4]]],
+    [[[-.3, -1], [-.3, 1]], [[-.3, -1], [.35, -.55], [-.3, -.1], [.35, 1]]],
+    [[[.35, -.6], [-.3, 0], [.35, .6]]],
+    [[[-.4, -.8], [.4, .8]], [[.4, -.8], [-.4, .8]]],
+    [[[-.3, -1], [-.3, 1]], [[.3, -1], [.3, 1]], [[-.3, -.25], [.3, .25]]],
+    [[[0, -1], [0, 1]]],
+    [[[.3, -1], [-.3, -.3], [.3, .3], [-.3, 1]]],
+    [[[0, -1], [0, 1]], [[-.4, -.4], [0, -1], [.4, -.4]]],
+    [[[-.4, -.9], [-.4, .9], [.4, -.9], [.4, .9], [-.4, -.9]]],
+    [[[0, -1], [-.4, -.45], [.4, .45], [0, 1], [-.4, .45], [.4, -.45], [0, -1]]]
+  ];
+  function drawRunes(e, px) {
+    const n = 14, h = 2.3, glow = .8 + .2 * e.flash;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (let k = 0; k < n; k++) {
+      const y = map.height * (k + .5) / n, x = wallX(e, y), g = RUNES[Math.floor(hs(k, 7 + e.i) * RUNES.length)];
+      for (const [col, w] of [['rgba(6,9,26,.92)', 3.6], ['rgba(150,190,255,' + glow + ')', 1.3]]) {   // a dark cut with a pale glow inside it
+        ctx.strokeStyle = col; ctx.lineWidth = w * px;
+        for (const line of g) {
+          ctx.beginPath();
+          line.forEach(([gx, gy], i) => { const X = x + gx * h * .55, Y = y + gy * h * .5; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
   function drawWall(e, px) {
     if (e.dead) {
       const t = e.deadT, a = Math.max(0, 1 - t / 1.1);
@@ -596,6 +628,7 @@ FE.module(function (FE) {
     ctx.strokeStyle = `rgba(190,205,255,${.1 + .25 * e.flash})`; ctx.lineWidth = 7 * px * e.thick; ctx.stroke();
     ctx.strokeStyle = `rgba(255,255,255,${.78 + .22 * e.flash})`; ctx.lineWidth = (1.5 + e.flash) * px * e.thick; ctx.stroke();
     ctx.fillStyle = 'rgba(233,238,252,.85)'; ctx.font = `${17 * px}px "Times New Roman", serif`; ctx.textAlign = 'center';
+    if (e.runes) drawRunes(e, px);
     ctx.fillText(String(e.hp), e.pts[0][0] - e.labelGap, 1.7);
     if (e.flag) {                                                  // a small flag on a pole, to the right of the wall's upper end
       const fx = e.pts[0][0] + 1.3 + .3 * e.thick, w = Math.sin(T * 3) * .25;
@@ -726,7 +759,7 @@ FE.module(function (FE) {
     ctx.fillStyle = `rgba(190,205,255,${.05 + .14 * f})`; ctx.fill();
     ctx.strokeStyle = `rgba(190,205,255,${.1 + .25 * f})`; ctx.lineWidth = 7 * px; ctx.stroke();
     ctx.strokeStyle = `rgba(255,255,255,${.78 + .22 * f})`; ctx.lineWidth = (1.5 + f) * px; ctx.stroke();
-    if (e.kind === 'giant') { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = px; ctx.beginPath(); ctx.arc(e.x, e.y, e.r * .8, 0, TAU); ctx.stroke(); }
+    if (e.kind === 'giant' || e.kind === 'golem' || e.kind === 'primordial') { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = px; ctx.beginPath(); ctx.arc(e.x, e.y, e.r * .8, 0, TAU); ctx.stroke(); }
     if (e.kind === 'mage') drawHat(e, px);
     if (e.kind === 'archer') drawBow(e, px);
     if (e.t.sleeps) drawZzz(e, px);

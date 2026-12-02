@@ -54,10 +54,10 @@ FE.module(function (FE) {
   // ---------------------------------------------------------------- page and styles
   const css = document.createElement('style');
   css.textContent = `
-#pageR{background:#010208;color:#e9eefc;transform:translateX(100%)}
-#pages[data-view="0"] #pageR{transform:translate(100%,-100%)}#pages[data-view="1"] #pageR{transform:translate(100%,100%)}
+#pageR{background:#010208;color:#e9eefc;transform:translate(100%,100%)}
+#pages[data-view="0"] #pageR{transform:translateX(100%)}#pages[data-view="1"] #pageR{transform:translate(100%,200%)}
 #pages[data-view="4"] #pageR{transform:translateX(200%)}#pages[data-view="5"] #pageR{transform:none}
-#pages[data-view="5"] #page2{transform:translateX(-100%)}#pages[data-view="5"] #pageF{transform:translate(-100%,100%)}#pages[data-view="5"] #page1{transform:translate(-100%,-100%)}
+#pages[data-view="5"] #page2{transform:translate(-100%,-100%)}#pages[data-view="5"] #pageF{transform:translateX(-100%)}#pages[data-view="5"] #page1{transform:translate(-100%,-200%)}#pages[data-view="5"] #page3{transform:translateY(-100%)}
 #rs-cv{position:absolute;inset:0;width:100%;height:100%}
 .rs-top{position:absolute;left:140px;right:90px;top:16px;z-index:2}
 .rs-top h2{margin:0 0 8px;font-weight:normal;font-size:1.4em;letter-spacing:.06em;display:flex;align-items:baseline;gap:14px}.rs-top h2 span{font-size:.7em;color:#aab4d8}
@@ -74,7 +74,7 @@ FE.module(function (FE) {
 #rs-go canvas{width:100%;height:100%;display:block;border-radius:50%;pointer-events:none}
 #rs-go::after{content:attr(data-pct);position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);font-size:.72em;color:#cdd7f5;white-space:nowrap;text-shadow:0 0 6px #000}
 #rs-go:focus-visible{outline:2px solid #fff;outline-offset:3px}
-body[data-view="2"] #sc-btn{right:92px}
+body[data-view="0"] #sc-btn{right:92px}
 @media (max-width:860px){.rs-top{left:84px;right:14px}.rs-info{max-width:none;right:60px}}`;
   document.head.appendChild(css);
 
@@ -84,13 +84,13 @@ body[data-view="2"] #sc-btn{right:92px}
     <header class="rs-top"><h2>The World, Restored <span id="rs-pct"></span></h2><div class="rs-bar" id="rs-bar"></div><div class="rs-els" id="rs-els"></div></header>
     <div class="rs-zoom"><span>in</span><input type="range" id="rs-zoom" min="0" max="100" value="0" aria-label="zoom out from the planet"><span>out</span></div>
     <p class="rs-info" id="rs-info"></p>
-    <button class="side-nav left" id="rs-back" type="button">&#9664; army</button>`;
+    <button class="side-nav left" id="rs-back" type="button">&#9664; layer 1</button>`;
   $('pages').appendChild(page);
   const btn = document.createElement('button');                                  // the glowing planet on the army page
   btn.id = 'rs-go'; btn.type = 'button'; btn.setAttribute('aria-label', 'the restoration of the world'); btn.innerHTML = '<canvas width="116" height="116"></canvas>';
-  $('page2').appendChild(btn);
+  $('pageF').appendChild(btn);                                                   // top right of layer 1
   btn.addEventListener('click', () => FE.goto(5));
-  $('rs-back').addEventListener('click', () => FE.goto(2));
+  $('rs-back').addEventListener('click', () => FE.goto(0));
   if (FE.tip) FE.tip(btn, () => `<b>The world</b>${(total() * 100).toFixed(2)}% restored.<br><span class="t-dim">See the planet you are bringing back to life, and how much each element has done.</span>`, 'left');
 
   const oldGoto = FE.goto;
@@ -292,7 +292,7 @@ body[data-view="2"] #sc-btn{right:92px}
   const icv = btn.firstChild, ictx = icv.getContext('2d');
   let iT = 0;
   function drawIcon(dt) {
-    if (FE.view !== 2 || btn.hidden) return;
+    if (btn.hidden) return;
     iT += dt;
     const c = ictx, L = levels(), s = 116, r = 30, pu = .5 + .5 * Math.sin(iT * 2);
     c.clearRect(0, 0, s, s);
@@ -321,7 +321,7 @@ body[data-view="2"] #sc-btn{right:92px}
   const oldRender = FE.render;
   FE.render = function () {
     oldRender();
-    btn.hidden = !FE.state.layer2 || FE.view !== 2;
+    btn.hidden = !FE.state.layer2;                                               // it stays on layer 1 (and slides away with it), so it never blinks out between layers
   };
   requestAnimationFrame(frame);
 });

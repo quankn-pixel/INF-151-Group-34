@@ -175,7 +175,7 @@ FE.module(function (FE) {
     }
     if (p.kind === 'map') {
       const walls = p.map.enemies.filter(x => x.type === 'wall').length, foes = p.map.enemies.length - walls;
-      const what = [walls ? `${walls} wall${walls === 1 ? '' : 's'}` : '', foes ? `${foes} ${foes === 1 ? 'enemy' : 'enemies'}` : ''].filter(Boolean).join(' and ');
+      const what = [walls ? `${walls} wall${walls === 1 ? '' : 's'}` : '', foes ? `${foes} ${foes === 1 ? 'enemy' : 'enemies'}` : ''].filter(Boolean).join(' and ') || 'nothing';
       return { name: p.map.name, state: p.on ? 'restored' : p.next ? 'next battle' : 'broken',
         text: p.on ? 'You took this ground back.' : `The surface, piece ${p.idx + 1} of ${FE.MAPS.length}. It holds ${what}.`,
         todo: p.on ? '' : p.next ? 'Press Venture Forth on layer 2 to fight here.' : s.layer2 ? 'Clear the battles before it first.' : 'Get a crystal to open layer 2, the army.' };

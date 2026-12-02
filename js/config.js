@@ -157,6 +157,9 @@ FE.module(function (FE) {
     stick:   { r: 1.4, hp: 4,  atk: 1, every: 1, reach: .9,  aggro: 9,  speed: 7, weapon: 'stick' },
     mage:    { r: 1.5, hp: 4,  atk: 2, every: 3, range: 20,  aggro: 20, speed: 0, ranged: true },
     giant:   { r: 4.4, hp: 100, atk: 4, every: 2, reach: 2,  aggro: 12, speed: 3, weapon: 'club' },
+    // placeholder bosses: the golem is twice as big as the giant (500 health, 10 damage), the primordial twice as big again (10,000 health, 100 damage)
+    golem:   { r: 8.8, hp: 500, atk: 10, every: 2, reach: 4, aggro: 24, speed: 3, weapon: 'club' },
+    primordial: { r: 17.6, hp: 10000, atk: 100, every: 2, reach: 8, aggro: 48, speed: 3, weapon: 'club' },
     // The cannon never moves. It only charges while it has a target (the unit with the most health that is in range, like every
     // other enemy): its mouth glows brighter for `every` seconds, then a laser hits that unit for `atk`. The mouth then dims
     // before it charges again.
@@ -170,19 +173,23 @@ FE.module(function (FE) {
   // A map is a list of enemies. Everything is placed from the middle of the map's height. For walls, at = where the wall stands
   // as a fraction of the map width (the wall is a thin curve that bends back toward your units by bow map units at its ends).
   // Everything else: x = a fraction of the width, dx / dy = a nudge in map units (dy is measured from the middle of the height).
-  // title = the heading of the victory panel. A wall may also have: thick (how many times thicker than a normal wall it is drawn), curve: 'right' (its ends bend away from your units instead of toward them), flag (a small flag by its top end) and labelGap (map units the hit point number is moved toward your units, so a thick wall does not cover it; 0 = centred on the wall). reward = a key of FE.REWARDS; placeholder = shows <Unlocked: Not Implemented Yet>.
+  // title = the heading of the victory panel. A wall may also have: thick (how many times thicker than a normal wall it is drawn), curve: 'right' (its ends bend away from your units instead of toward them), flag (a small flag by its top end), runes (a row of runic glyphs carved along it) and labelGap (map units the hit point number is moved toward your units, so a thick wall does not cover it; 0 = centred on the wall). reward = true shows the <insert reward here> placeholder on the victory panel (no map gives a real reward yet). A map with no enemies is won as soon as the fight starts: your units just walk toward the right wall.
   // What you destroy stays destroyed until the whole map is cleared (see state.mapProg): walls keep their damage, anything
   // that died stays dead, and enemies that are still alive come back at full health.
+  // Three sizes: the small maps (60 x 33.6, as Outpost), Settlement size (72 x 40.32, 20% bigger) and the big maps (86.4 x 48.384, another 20% bigger).
+  const SMALL = { width: 60, height: 33.6, bow: 3.1 }, MID = { width: 72, height: 40.32, bow: 3.72 }, BIG = { width: 86.4, height: 48.384, bow: 4.464 };
+  // the wall of the Settlement-style maps: a thick wall that curves away from your units, with a flag
+  const bigWall = (hp, thick, extra) => Object.assign({ type: 'wall', at: .78, hp, thick, curve: 'right', flag: true, labelGap: +(.5 + thick * .4).toFixed(1) }, extra);
   FE.MAPS = [
     { id: 'breach', name: 'Breach the Surface', title: 'Surface Breached', width: 50, height: 28, bow: 2.6,
       enemies: [{ type: 'wall', at: 1 / 3, hp: 5 }, { type: 'wall', at: 2 / 3, hp: 10 }],
-      reward: 'stabilizer' },
+      reward: true },
     { id: 'reclaim1', name: 'The Surface 1/3', title: 'Ground Reclaimed', width: 60, height: 33.6, bow: 3.1,
       enemies: [
         { type: 'wall', at: .2, hp: 10 },
         { type: 'sleeper', x: .42, dy: -5 }, { type: 'sleeper', x: .42, dy: 5 },      // a colon  :
         { type: 'brute', x: .7, dy: 0 }
-      ], placeholder: true },
+      ], placeholder: true, reward: true },
     { id: 'reclaim2', name: 'The Surface 2/3', title: 'Ground Reclaimed', width: 60, height: 33.6, bow: 3.1,
       enemies: [
         { type: 'wall', at: .16, hp: 40 },
@@ -190,17 +197,26 @@ FE.module(function (FE) {
         // a clump of five stick fighters
         { type: 'stick', x: .6, dx: 0, dy: 0 }, { type: 'stick', x: .6, dx: -3, dy: -2 }, { type: 'stick', x: .6, dx: -3, dy: 2 },
         { type: 'stick', x: .6, dx: 3, dy: -2 }, { type: 'stick', x: .6, dx: 3, dy: 2 }
-      ], placeholder: true },
+      ], placeholder: true, reward: true },
     { id: 'reclaim3', name: 'The Surface 3/3', title: 'Ground Reclaimed', width: 60, height: 33.6, bow: 3.1,
-      enemies: [{ type: 'giant', x: .5, dy: 0 }], placeholder: true },
+      enemies: [{ type: 'giant', x: .5, dy: 0 }], placeholder: true, reward: true },
     // The first three quarters are empty. There stands a wall about two and a half times as thick as the others (thick) with 250
     // health, and behind it two cannons, one above the other.
     { id: 'outpost', name: 'Outpost', title: 'Outpost Taken', width: 60, height: 33.6, bow: 3.1,
       enemies: [
         { type: 'wall', at: .75, hp: 250, thick: 2.5, curve: 'right', flag: true, labelGap: 1.4 },
         { type: 'cannon', x: .92, dy: -7 }, { type: 'cannon', x: .92, dy: 7 }
-      ], placeholder: true },
-    // 20% bigger than the others. Same layout as Outpost, but the wall is a bit further forward, thicker again and has 1000 health.
+      ], placeholder: true, reward: true },
+
+    // ---- placeholder maps: the first four are Outpost-sized and empty (the army just walks to the right wall) ----
+    Object.assign({ id: 'deadwinds', name: 'Dead Winds', title: 'Dead Winds Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
+    Object.assign({ id: 'desolateseas', name: 'Desolate Seas', title: 'Desolate Seas Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
+    Object.assign({ id: 'shatteredmountains', name: 'Shattered Mountains', title: 'Shattered Mountains Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
+    Object.assign({ id: 'extinctcaldera', name: 'Extinct Caldera', title: 'Extinct Caldera Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
+    // Settlement size, with one huge golem (twice the giant's size) near the middle
+    Object.assign({ id: 'golem', name: 'The Golem', title: 'Golem Felled', enemies: [{ type: 'golem', x: .5, dy: 0 }], placeholder: true, reward: true }, MID),
+
+    // 20% bigger than Outpost. Same layout as Outpost, but the wall is a bit further forward, thicker again and has 1000 health.
     // Behind it: five archers in a column and two cannons further back.
     { id: 'settlement', name: 'Settlement', title: 'Settlement Taken', width: 72, height: 40.32, bow: 3.72,
       enemies: [
@@ -208,11 +224,25 @@ FE.module(function (FE) {
         { type: 'archer', x: .865, dy: -13 }, { type: 'archer', x: .865, dy: -6.5 }, { type: 'archer', x: .865, dy: 0 },
         { type: 'archer', x: .865, dy: 6.5 }, { type: 'archer', x: .865, dy: 13 },
         { type: 'cannon', x: .955, dy: -7 }, { type: 'cannon', x: .955, dy: 7 }
-      ], placeholder: true }
+      ], placeholder: true, reward: true },
+    Object.assign({ id: 'shoreline', name: 'The Shoreline', title: 'Shoreline Taken', enemies: [bigWall(1000, 3.5)], placeholder: true, reward: true }, MID),
+    Object.assign({ id: 'army', name: 'The Army', title: 'Army Routed', enemies: [], placeholder: true, reward: true }, MID),
+    // Settlement's layout with an even thicker wall (5,000 health) and twice as many units: ten archers in two columns, four cannons
+    Object.assign({ id: 'city', name: 'The City', title: 'City Taken',
+      enemies: [
+        bigWall(5000, 4.5),
+        { type: 'archer', x: .85, dy: -13 }, { type: 'archer', x: .85, dy: -6.5 }, { type: 'archer', x: .85, dy: 0 }, { type: 'archer', x: .85, dy: 6.5 }, { type: 'archer', x: .85, dy: 13 },
+        { type: 'archer', x: .9, dy: -13 }, { type: 'archer', x: .9, dy: -6.5 }, { type: 'archer', x: .9, dy: 0 }, { type: 'archer', x: .9, dy: 6.5 }, { type: 'archer', x: .9, dy: 13 },
+        { type: 'cannon', x: .955, dy: -15 }, { type: 'cannon', x: .955, dy: -5 }, { type: 'cannon', x: .955, dy: 5 }, { type: 'cannon', x: .955, dy: 15 }
+      ], placeholder: true, reward: true }, MID),
+
+    // ---- the big maps: another 20% bigger than Settlement ----
+    Object.assign({ id: 'mountainpass', name: 'The Mountain Pass', title: 'Mountain Pass Taken', enemies: [bigWall(5000, 4.5)], placeholder: true, reward: true }, BIG),
+    Object.assign({ id: 'temple', name: 'The Temple', title: 'Temple Taken', enemies: [bigWall(10000, 5.5, { runes: true })], placeholder: true, reward: true }, BIG),
+    Object.assign({ id: 'wrath', name: 'Wrath of the Dread Gods', title: 'Dread Gods Defied', enemies: [], placeholder: true, reward: true }, BIG),
+    Object.assign({ id: 'primordial', name: 'Awaken the Primordial', title: 'Primordial Slain', enemies: [{ type: 'primordial', x: .5, dy: 0 }], placeholder: true, reward: true }, BIG),
+    Object.assign({ id: 'bastion', name: 'The Last Bastion', title: 'Last Bastion Fallen', enemies: [bigWall(50000, 6.5)], placeholder: true, reward: true }, BIG)
   ];
-  FE.REWARDS = {
-    stabilizer: { name: 'Star Stabilizer', desc: 'You may now condense stars to Tier 4, for 3 crystals on supernova.' }
-  };
   // x, y in a 100 x 100 box; req = the skill that must be bought first
   FE.SKILLS = [
     { id: 'prod', name: '2x All Production',         cost: 1,  req: null,    x: 50, y: 86, desc: 'all production x2' },

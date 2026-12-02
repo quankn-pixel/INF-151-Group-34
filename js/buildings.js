@@ -113,11 +113,11 @@ FE.module(function (FE) {
   const css = document.createElement('style');
   css.textContent = `
 #pageB{background:#05070d;color:#e9eefc;user-select:none;-webkit-user-select:none}
-#pageB{transform:translateX(-100%)}
-#pages[data-view="0"] #pageB{transform:translate(-100%,-100%)}#pages[data-view="1"] #pageB{transform:translate(-100%,100%)}
-#pages[data-view="3"] #pageB,#pages[data-view="5"] #pageB{transform:translateX(-200%)}#pages[data-view="4"] #pageB{transform:none}
-#pages[data-view="4"] #page2{transform:translateX(100%)}#pages[data-view="4"] #page3{transform:translateX(200%)}
-#pages[data-view="4"] #pageF{transform:translate(100%,100%)}#pages[data-view="4"] #page1{transform:translate(100%,-100%)}
+#pageB{transform:translate(-100%,100%)}
+#pages[data-view="0"] #pageB{transform:translateX(-100%)}#pages[data-view="1"] #pageB{transform:translate(-100%,200%)}
+#pages[data-view="3"] #pageB{transform:translate(-200%,100%)}#pages[data-view="5"] #pageB{transform:translateX(-200%)}#pages[data-view="4"] #pageB{transform:none}
+#pages[data-view="4"] #page2{transform:translate(100%,-100%)}#pages[data-view="4"] #page3{transform:translate(200%,-100%)}
+#pages[data-view="4"] #pageF{transform:translateX(100%)}#pages[data-view="4"] #page1{transform:translate(100%,-200%)}
 #bm-cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}#bm-cv.pan{cursor:grabbing}
 .bm-top{position:absolute;left:140px;right:330px;top:16px;pointer-events:none;text-shadow:0 0 10px #000}
 .bm-top h2{margin:0;font-weight:normal;font-size:1.5em;letter-spacing:.06em}.bm-top p{margin:4px 0 0;color:#aab4d8;font-size:.92em}
@@ -155,13 +155,13 @@ FE.module(function (FE) {
     <aside class="bm-side" id="bm-side"></aside>
     <div class="bm-inv" id="bm-inv"></div>
     <div class="bm-pop" id="bm-pop" hidden></div>
-    <button class="side-nav right" id="bm-back" type="button">army &#9654;</button>`;
+    <button class="side-nav right" id="bm-back" type="button">layer 1 &#9654;</button>`;
   $('pages').appendChild(page);
-  const go = document.createElement('button');                                   // on the army page: the way to the buildings
+  const go = document.createElement('button');                                   // on layer 1 (the forest page), left, halfway down: the way to the buildings
   go.className = 'side-nav left'; go.id = 'bm-go'; go.type = 'button'; go.hidden = true; go.innerHTML = '&#9664; buildings';
-  $('page2').appendChild(go);
+  $('pageF').appendChild(go);
   go.addEventListener('click', () => FE.goto(4));
-  $('bm-back').addEventListener('click', () => FE.goto(2));
+  $('bm-back').addEventListener('click', () => FE.goto(0));
 
   // ---------------------------------------------------------------- moving between the pages: the buildings are view 4
   const oldGoto = FE.goto;
@@ -173,12 +173,12 @@ FE.module(function (FE) {
     page.inert = v !== 4; page.setAttribute('aria-hidden', String(v !== 4));
     if (v === 4) { fit(true); FE.render(); }
   };
-  // ← and → (and a sideways swipe) move between the buildings, the army and the restoration page
+  // ← and → (and a sideways swipe) move between the buildings, layer 1 and the restoration page
   FE.sideNav = function (dir) {
     if (FE.modalOpen || FE.collapsing || (FE.combat && FE.combat.active)) return;
     const v = FE.view, R = !!FE.restore;
-    if (dir < 0) { if (v === 2) FE.goto(4); else if (v === 5) FE.goto(2); }
-    else { if (v === 4) FE.goto(2); else if (v === 2 && R) FE.goto(5); }
+    if (dir < 0) { if (v === 0) FE.goto(4); else if (v === 5) FE.goto(0); }
+    else { if (v === 4) FE.goto(0); else if (v === 0 && R) FE.goto(5); }
   };
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || FE.modalOpen || (e.target.closest && e.target.closest('input, textarea'))) return;
@@ -560,7 +560,7 @@ FE.module(function (FE) {
   const oldRender = FE.render;
   FE.render = function () {
     oldRender();
-    go.hidden = !FE.state.layer2 || FE.view !== 2;
+    go.hidden = !FE.state.layer2;                                               // it stays on layer 1 (and slides away with it), so it never blinks out between layers
     const gh = `&#9664; buildings${B().given ? ` <small style="color:#aab4d8">${FE.fmt(Math.floor(B().essence))} essence</small>` : ''}`;
     if (go._h !== gh) { go._h = gh; go.innerHTML = gh; }
     if (FE.view === 4) renderPage();

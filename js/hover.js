@@ -154,7 +154,7 @@ FE.module(function (FE) {
     }, 'right');
     FE.tipFor('ub-' + id, () => {
       const u = FE.UNITS.find(x => x.id === id), st = FE.unitStats(id);
-      return `<b>${u.name}</b>Costs 1 ${id} crystal. You get ${u.per}.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS} time a second` + (FE.state.crystals[id] < 1 ? `<br><span class="t-bad">You have no ${id} crystals.</span>` : '');
+      return `<b>${u.name}</b>Costs 1 ${id} crystal. You get ${u.per}. Hold shift for 10 at once, ctrl for 100.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS} time a second` + (FE.state.crystals[id] < 1 ? `<br><span class="t-bad">You have no ${id} crystals.</span>` : '');
     }, 'left');
   });
   FE.tipFor('echo-total', '<b>Echoes</b>A unit leaves an echo when it dies in combat, or when you abandon it with a retreat.<br>Spend echoes on the Echoes tab. Skills last for good.', 'bottom');

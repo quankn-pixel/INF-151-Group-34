@@ -165,7 +165,7 @@ FE.module(function (FE) {
 #fz-cond{position:absolute;left:50%;top:80%;transform:translateX(-50%);width:min(440px,var(--free,440px));text-align:center;z-index:2;pointer-events:auto}
 .fz-bar{height:5px;border:1px solid var(--c,#fff);margin:6px 0 10px;overflow:hidden}.fz-bar>i{display:block;height:100%;width:0;background:var(--c,#fff);transition:width .2s ease}
 #fz-info{font-size:.875em;color:#aab4d8;font-variant-numeric:tabular-nums}
-#pageF .game-title{text-shadow:0 0 18px rgba(0,0,0,.8)}#pageF .goal{color:#b8c2e2;text-shadow:0 0 10px rgba(0,0,0,.9)}#pageF .goal.ready{color:#fff}
+#pageF .game-title{color:var(--c,#e9eefc);text-shadow:0 0 18px rgba(0,0,0,.8),0 0 22px color-mix(in srgb,var(--c,#fff) 45%,transparent)}#pageF .goal{color:#b8c2e2;text-shadow:0 0 10px rgba(0,0,0,.9)}#pageF .goal.ready{color:#fff}
 #pageF .tab,#pageF .box,#pageF .upgrades,#pageF .store{background:rgba(8,11,20,.88)}#pageF .card{background:rgba(8,11,20,.9)}
 #pages:not(.nf) #nav-up{display:none!important}#pages.nf #pageF{display:none}
 #pages:not(.nf)[data-view="0"] #page2{transform:translateY(-100%)}#pages:not(.nf)[data-view="0"] #page1{transform:translateY(-200%)}
@@ -178,7 +178,7 @@ FE.module(function (FE) {
   const page = document.createElement('section');
   page.className = 'page'; page.id = 'pageF'; page.setAttribute('aria-label', 'layer 1');
   page.innerHTML = `<canvas id="fz-bg" aria-hidden="true"></canvas>
-    <header class="l1-top"><h1 class="game-title">Four Elements</h1><p class="goal" id="fz-goal" aria-live="polite"></p></header>
+    <header class="l1-top"><h1 class="game-title" id="fz-title">Four Elements</h1><p class="goal" id="fz-goal" aria-live="polite"></p></header>
     <div class="l1-main">
       <nav class="tabs" id="fz-tabs" role="tablist" aria-label="elements"></nav>
       <div class="stage" id="fz-stage">
@@ -680,6 +680,8 @@ FE.module(function (FE) {
     if (!unlocked(f.cur)) f.cur = home();
     const s = FE.state, el = f.cur, e = fe(), cost = tierCost(e.tier), ready = cost != null && e.count >= cost, noun = vname(el, e.tier);
     page.dataset.el = el; page.dataset.mode = sceneMode();
+    const cap1 = w => w.charAt(0).toUpperCase() + w.slice(1);
+    txt($('fz-title'), `${cap1(el)} - ${cap1(noun)}`);                                         // e.g. "Earth - Mound", in the element's colour (--c)
     const g = $('fz-goal'); txt(g, goalText()); g.classList.toggle('ready', ready);
     IDS.forEach(id => {                                                                        // tabs and stores: only the elements that are open
       const t = $('ftab-' + id), on = id === el, open = unlocked(id);
@@ -797,7 +799,7 @@ FE.module(function (FE) {
   addEventListener('touchend', e => {
     if (gone() || FE.view >= 4 || FE.modalOpen) return; e.stopPropagation();
     const dx = tx == null ? 0 : e.changedTouches[0].clientX - tx; tx = null;
-    if (FE.view === 2 && FE.sideNav && Math.abs(dx) > 80 && (ty == null || Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - ty) * 1.5)) { ty = null; FE.sideNav(dx > 0 ? -1 : 1); return; }   // sideways on the army: the buildings or the restoration page
+    if (FE.view === 0 && FE.sideNav && Math.abs(dx) > 80 && (ty == null || Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - ty) * 1.5)) { ty = null; FE.sideNav(dx > 0 ? -1 : 1); return; }   // sideways on layer 1: the buildings or the restoration page
     if (ty == null) return; const d = e.changedTouches[0].clientY - ty; ty = null; if (Math.abs(d) > 70) nav(d > 0 ? -1 : 1);
   }, { capture: true, passive: true });
 

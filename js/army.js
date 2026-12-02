@@ -53,11 +53,24 @@ FE.module(function (FE) {
     });
   }
 
-  FE.buyUnit = function (id) {
-    const s = FE.state, u = FE.UNITS.find(x => x.id === id);
-    if (!u || s.crystals[id] < 1) return;
-    s.crystals[id]--; s.units[id] += u.per;
-    if (W > 0 && !$('pane-army').hidden) { let n = have(id); for (let i = 0; i < u.per && n < CAP; i++, n++) spawn(id, true); }
+  // how many crystals one click spends: 1, or 10 while shift is held, or 100 while ctrl is held (ctrl wins if both are down)
+  let held = { shift: false, ctrl: false };
+  const buyQty = m => (m || held).ctrl ? 100 : (m || held).shift ? 10 : 1;
+  const buyLabel = id => { const q = buyQty(); return `${q} ${id} crystal${q === 1 ? '' : 's'}`; };
+  function refreshBuy() {                                  // the button text and whether it can be pressed follow the keys
+    const q = buyQty();
+    FE.UNITS.forEach(({ id }) => {
+      const b = $('ub-' + id); if (!b) return;
+      text(b, buyLabel(id));
+      const off = FE.state.crystals[id] < q; if (b.disabled !== off) b.disabled = off;
+    });
+  }
+
+  FE.buyUnit = function (id, q) {
+    const s = FE.state, u = FE.UNITS.find(x => x.id === id), n = q || 1;
+    if (!u || s.crystals[id] < n) return;
+    s.crystals[id] -= n; s.units[id] += u.per * n;
+    if (W > 0 && !$('pane-army').hidden) { let c = have(id); for (let i = 0; i < u.per * n && c < CAP; i++, c++) spawn(id, true); }
     FE.render(); FE.save();
   };
 
@@ -156,11 +169,14 @@ FE.module(function (FE) {
       const k = KW[u.id]; r.style.setProperty('--a', k.a); r.style.setProperty('--h2', k.h2);
       r.innerHTML = `<span class="u-name">${u.name}</span><span class="u-stat" id="us-${u.id}"></span><span class="u-desc">${md(FE.unitBlurb(u))}</span>`
         + `<span class="u-n" id="un-${u.id}">0</span><button class="el" id="ub-${u.id}" type="button">1 ${u.id} crystal</button>`;
-      r.querySelector('button').addEventListener('click', () => FE.buyUnit(u.id));
+      r.querySelector('button').addEventListener('click', e => FE.buyUnit(u.id, buyQty(e)));
       $('units').appendChild(r); shimmer(r, u.id);
     });
     FE.UNITS.forEach((u, i) => setTimeout(() => { $('unit-' + u.id)._play(); setInterval($('unit-' + u.id)._play, 4200); }, 600 + i * 350));
     $('btn-venture').addEventListener('click', () => FE.venture());
+    const keys = e => { const h = { shift: e.shiftKey, ctrl: e.ctrlKey }; if (h.shift !== held.shift || h.ctrl !== held.ctrl) { held = h; refreshBuy(); } };
+    window.addEventListener('keydown', keys); window.addEventListener('keyup', keys);
+    window.addEventListener('blur', () => { held = { shift: false, ctrl: false }; refreshBuy(); });
     $('tgt-prev').addEventListener('click', () => FE.cycleTarget(-1));            // TESTING ONLY
     $('tgt-next').addEventListener('click', () => FE.cycleTarget(1));
     requestAnimationFrame(frame);
@@ -179,9 +195,8 @@ FE.module(function (FE) {
     FE.UNITS.forEach(({ id }) => {
       { const el = $('us-' + id), h = statHtml(FE.UNITS.find(x => x.id === id)); if (el._h !== h) { el._h = h; el.innerHTML = h; } }
       text($('un-' + id), FE.fmt(FE.state.units[id]));
-      const b = $('ub-' + id), off = FE.state.crystals[id] < 1;
-      if (b.disabled !== off) b.disabled = off;
     });
+    refreshBuy();
     const v = $('btn-venture'), none = FE.UNITS.every(u => !FE.state.units[u.id]);
     if (v.disabled !== none) v.disabled = none;
 
