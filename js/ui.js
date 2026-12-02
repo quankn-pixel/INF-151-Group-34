@@ -77,6 +77,7 @@ FE.module(function (FE) {
       const a = b.dataset.act;
       if (a === 'exo') FE.goExotic(); else if (a === 'extend') FE.extendHole(); else if (a === 'amplify') FE.amplifyHole(); else if (a === 'ignite') FE.reignite(+b.dataset.tier);
     });
+    $('testing-row').hidden = !FE.DEV;                                              // players never see it: open game.html?dev for it
     $('testing-btn').addEventListener('click', () => {                              // TESTING ONLY (it sits in the settings menu)
       $('settings-close').click();                                                  // close the menu first, so the toast and layer 2 are seen
       FE.testingUnlock();

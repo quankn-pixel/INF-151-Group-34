@@ -209,6 +209,6 @@ FE.module(function (FE) {
 
   // a quiet tick for links, tabs and panel buttons
   document.addEventListener('click', e => {
-    if (e.target.closest && e.target.closest('button.link, .nav, .tab, .l2-tab, .hud-btn, .fp-b, .panel button, #eg button, #sc-btn')) FE.sfx('ui');
+    if (e.target.closest && e.target.closest('button.link, .nav, .tab, .l2-tab, .hud-btn, .fp-b, .panel button, #eg button, #eg-end button, #sc-btn')) FE.sfx('ui');
   });
 });

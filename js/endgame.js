@@ -124,9 +124,22 @@ FE.module(function (FE) {
 #eg button:hover:not(:disabled),#sc-btn:hover{background:rgba(190,205,255,.18)}#eg button:disabled{color:#6c7799;border-color:rgba(190,205,255,.2);cursor:default}
 #sc-btn{position:fixed;top:10px;right:14px;z-index:31;box-shadow:0 0 16px -4px #ffd36b;border-color:#ffd36b;color:#ffe6a8}#sc-btn[hidden]{display:none}
 #sc-btn.alert{border-color:#ff7a6a;color:#ffd0c8;box-shadow:0 0 22px 0 #ff5a4a;animation:scping 1.1s ease-in-out infinite}@keyframes scping{50%{box-shadow:0 0 6px -2px #ff5a4a}}
-#eg-end{position:fixed;inset:0;z-index:90;background:#02030a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;font-family:"Times New Roman",serif;padding:30px}
-#eg-end p{margin:0;font-size:1.7em;letter-spacing:.04em;opacity:0;transition:opacity 2s ease;text-shadow:0 0 22px rgba(190,205,255,.6)}#eg-end p.on{opacity:1}
-#eg-end button{font:inherit;color:#fff;background:none;border:1px solid #fff;border-radius:6px;padding:8px 22px;cursor:pointer;opacity:0;transition:opacity 2s ease}#eg-end button.on{opacity:1}`;
+#eg-end{position:fixed;inset:0;z-index:90;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;font-family:"Times New Roman",serif;padding:30px;overflow:auto;
+background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140,255,.06) 38%,transparent 70%),#02030a;animation:egin 1.6s ease}
+@keyframes egin{from{opacity:0}}
+#eg-end .end-story{display:flex;flex-direction:column;gap:18px;transition:opacity 1.2s ease}#eg-end.card .end-story{display:none}
+#eg-end .end-story p{margin:0;font-size:1.7em;letter-spacing:.04em;opacity:0;transition:opacity 2s ease;text-shadow:0 0 22px rgba(190,205,255,.6)}#eg-end .end-story p.on{opacity:1}
+#eg-end .end-skip{position:absolute;bottom:18px;left:0;right:0;color:#6c7799;font-size:.9em}#eg-end.card .end-skip{display:none}
+#eg-end .end-card{display:none;flex-direction:column;align-items:center;gap:14px;max-width:560px;width:100%}#eg-end.card .end-card{display:flex;animation:egin 1.4s ease}
+#eg-end .end-kicker{color:#ffd36b;letter-spacing:.4em;text-transform:uppercase;font-size:.85em}
+#eg-end h2{margin:0;font-weight:normal;font-size:3.2em;letter-spacing:.12em;text-shadow:0 0 30px rgba(255,211,107,.55)}
+#eg-end .end-sub{margin:0;color:#c4cdee;font-style:italic;font-size:1.15em}
+#eg-end dl{display:grid;grid-template-columns:1fr auto;gap:6px 28px;margin:10px 0 6px;padding:14px 22px;width:100%;box-sizing:border-box;border:1px solid rgba(190,205,255,.25);border-radius:10px;background:rgba(255,255,255,.03);text-align:left}
+#eg-end dt{color:#9aa6cc}#eg-end dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#eg-end .end-btns{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;min-height:2.6em;align-items:center}
+#eg-end button{font:inherit;color:#fff;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.75);border-radius:6px;padding:8px 22px;cursor:pointer}
+#eg-end button:hover,#eg-end button:focus-visible{background:rgba(190,205,255,.18)}#eg-end button.main{border-color:#ffd36b;color:#ffe6a8;box-shadow:0 0 16px -4px #ffd36b}
+#eg-end .end-thanks{margin:6px 0 0;color:#8d9bc4;font-size:.95em}`;
   document.head.appendChild(css);
   const eg = document.createElement('div'); eg.id = 'eg'; eg.hidden = true;
   eg.innerHTML = '<div class="eg-top"><b id="eg-title"></b><span id="eg-res"></span><button type="button" id="eg-back">Back to the layers</button></div><div class="eg-main"><canvas id="eg-cv"></canvas><div id="eg-side"></div></div>';
@@ -184,17 +197,66 @@ FE.module(function (FE) {
   }
   scBtn.addEventListener('click', () => { if (C().path) open(); else showChoice(); });
 
-  // ================================================================ the ending
-  function ending() {
-    if (C().ended) return; C().ended = true; FE.save();
-    const lines = C().path === 'conquest'
-      ? ['The heart of the galaxy answers to you.', 'Every star you took burns for you, and the cold has nowhere left to hide.', 'The world is not saved by one fire, but by many.', 'The end.']
-      : ['Your star burns, steady and bright.', 'Every invader that came was turned back by the worlds you made.', 'The cold recedes, and the sky remembers warmth.', 'The end.'];
-    const d = document.createElement('div'); d.id = 'eg-end';
-    lines.forEach((t, i) => { const p = document.createElement('p'); p.textContent = t; d.appendChild(p); setTimeout(() => p.classList.add('on'), 600 + i * 2800); });
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Keep playing'; d.appendChild(b);
-    setTimeout(() => b.classList.add('on'), 600 + lines.length * 2800);
-    b.addEventListener('click', () => d.remove());
+  // ================================================================ the ending: a few lines of story, then the win screen
+  // ending(true) shows it again for a game that has already ended (the button in the galaxy / star system panel).
+  const BASE_MAPS = FE.MAPS.slice();                    // the layer 2 maps (a conquest adds its own battles to FE.MAPS later)
+  const longTime = sec => { const m = Math.max(1, Math.round(sec / 60)), h = Math.floor(m / 60); return h ? `${h} h ${m % 60} min` : `${m} min`; };
+  function ending(again) {
+    if ((C().ended && !again) || $('eg-end')) return;
+    if (!C().ended) { C().ended = true; C().endedAt = Date.now(); C().endPlayed = FE.state.played; FE.save(); }
+    const conquest = C().path === 'conquest', st = S();
+    const lines = conquest
+      ? ['The heart of the galaxy answers to you.', 'Every star you took burns for you, and the cold has nowhere left to hide.', 'The world is not saved by one fire, but by many.']
+      : ['Your star burns, steady and bright.', 'Every invader that came was turned back by the worlds you made.', 'The cold recedes, and the sky remembers warmth.'];
+    const stats = [
+      ['Time to win', longTime(C().endPlayed != null ? C().endPlayed : FE.state.played)],
+      ['Path', conquest ? 'Conquest' : 'Your own star'],
+      ['Battlefields reclaimed', `${BASE_MAPS.filter(m => FE.state.cleared[m.id]).length} / ${BASE_MAPS.length}`],
+      conquest ? ['Star systems taken', String(nConq())] : ['Invasions held back', `${st.wins} (lost ${st.losses})`],
+      ['Army left standing', FE.fmt(armyCount()) + ' units'],
+      ['Echoes', FE.fmt(FE.state.stardust)],
+      ['Quests done', String(FE.state.quests ? FE.state.quests.done : 0)]
+    ];
+    const d = document.createElement('div'); d.id = 'eg-end'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'end-title');
+    const story = FE.h('div', 'end-story'); d.appendChild(story);
+    const timers = [];
+    lines.forEach((t, i) => { const p = document.createElement('p'); p.textContent = t; story.appendChild(p); timers.push(setTimeout(() => p.classList.add('on'), 500 + i * 2400)); });
+    d.appendChild(FE.h('div', 'end-skip', 'click or press any key to skip'));
+    const card = FE.h('div', 'end-card'); d.appendChild(card);
+    card.appendChild(FE.h('div', 'end-kicker', 'the world is saved'));
+    const h2 = FE.h('h2', '', 'Victory'); h2.id = 'end-title'; card.appendChild(h2);
+    card.appendChild(FE.h('p', 'end-sub', conquest ? 'The Conqueror’s Ending' : 'The Keeper’s Ending'));
+    const dl = document.createElement('dl');
+    stats.forEach(([k, v]) => { dl.appendChild(FE.h('dt', '', k)); const dd = document.createElement('dd'); dd.textContent = v; dl.appendChild(dd); });
+    card.appendChild(dl);
+    const btns = FE.h('div', 'end-btns'); card.appendChild(btns);
+    card.appendChild(FE.h('p', 'end-thanks', 'Thank you for playing Four Elements.'));
+    const close = () => { removeEventListener('keydown', keys, true); d.remove(); FE.render(); };
+    const btn = (label, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (cls) b.className = cls; b.addEventListener('click', fn); btns.appendChild(b); return b; };
+    function mainButtons() {
+      btns.textContent = '';
+      btn('Keep playing', close, 'main').focus();
+      btn('Title screen', () => { close(); $('back-btn').click(); });                   // controls.js: saves, then goes home
+      btn('New game', () => {                                                           // asks once, in place
+        btns.textContent = ''; btns.appendChild(FE.h('span', '', 'Erase this world and start over?'));
+        btn('Yes, start over', () => $('restart-yes').click());                         // controls.js: erases the save, back to the opening
+        btn('No', mainButtons).focus();
+      });
+    }
+    function showCard() {
+      if (d.classList.contains('card')) return;
+      timers.forEach(clearTimeout); d.classList.add('card'); mainButtons();
+    }
+    timers.push(setTimeout(showCard, 500 + lines.length * 2400 + 1200));
+    d.addEventListener('click', () => { if (!d.classList.contains('card')) showCard(); });
+    // while the screen is up, the keys belong to it: nothing reaches the layers behind (gathering, moving between layers)
+    function keys(e) {
+      e.stopPropagation();
+      if (!d.classList.contains('card')) { if (!['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) { e.preventDefault(); showCard(); } return; }
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+    }
+    addEventListener('keydown', keys, true);
+    if (FE.panel) FE.closePanel();
     document.body.appendChild(d);
   }
 
@@ -276,7 +338,8 @@ FE.module(function (FE) {
   function sideConquest() {
     const s = SYS[sel], k = nConq();
     let h = `<h4>The Galaxy</h4><p>Systems taken: <b>${k}</b><br>Your army: <b>${FE.fmt(armyCount())}</b> units</p><p class="dim">Fight inward from the rim. You can invade any system linked to one you hold. Every invasion is a battle like the ones in layer 2. Take the heart of the galaxy to win.</p>`;
-    h += `<p>Core weapon level ${C().weapon} / ${WEAPON_MAX}: all units ×${(1 + WEAPON_STEP * C().weapon).toFixed(2)} health and damage</p><button type="button" data-act="weapon" ${C().weapon >= WEAPON_MAX || FE.state.stardust < weaponCost() ? 'disabled' : ''}>${C().weapon >= WEAPON_MAX ? 'Fully charged' : `Charge the core: ${FE.fmt(weaponCost())} stardust`}</button>`;
+    if (C().ended) h += '<p class="good">The galaxy is yours. You may keep playing.</p><button type="button" data-act="ending">See the win screen again</button>';
+    h += `<p>Core weapon level ${C().weapon} / ${WEAPON_MAX}: all units ×${(1 + WEAPON_STEP * C().weapon).toFixed(2)} health and damage</p><button type="button" data-act="weapon" ${C().weapon >= WEAPON_MAX || FE.state.stardust < weaponCost() ? 'disabled' : ''}>${C().weapon >= WEAPON_MAX ? 'Fully charged' : `Charge the core: ${FE.fmt(weaponCost())} echoes`}</button>`;
     h += '<hr>';
     if (!s) return h + '<p class="dim">Click a system on the map.</p>';
     h += `<h4>${s.name}</h4>`;
@@ -446,7 +509,7 @@ FE.module(function (FE) {
       else h += `<button type="button" data-act="planet" data-el="${el}" id="pb-${el}" ${n >= PL_MAX ? 'disabled' : ''}>${n >= PL_MAX ? 'Full orbit' : `Add a planet: ${FE.fmt(planetCost(el))} ${el}`}</button>`;
       h += '</div>';
     });
-    if (st.wins >= NEED_WINS) h += '<p class="good">The world is saved. You may keep defending.</p>';
+    if (st.wins >= NEED_WINS) h += '<p class="good">The world is saved. You may keep defending.</p>' + (C().ended ? '<button type="button" data-act="ending">See the win screen again</button>' : '');
     return h;
   }
   function liveStar() {
@@ -465,6 +528,7 @@ FE.module(function (FE) {
     const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
     const a = b.dataset.act;
     if (a === 'invade') startFight(sel);
+    else if (a === 'ending') ending(true);
     else if (a === 'weapon') { if (FE.state.stardust >= weaponCost() && C().weapon < WEAPON_MAX) { FE.state.stardust -= weaponCost(); C().weapon++; FE.save(); FE.render(); } }
     else if (a === 'planet') { const el = b.dataset.el, c = planetCost(el); if (S().unlocked[el] && S().planets[el] < PL_MAX && FE.state.els[el].count >= c) { FE.state.els[el].count -= c; S().planets[el]++; FE.save(); FE.render(); } }
     sideSig = '';
@@ -510,5 +574,5 @@ FE.module(function (FE) {
     scBtn.textContent = c.path === 'conquest' ? 'Galaxy Map' : c.path === 'forge' ? (D && !D.over ? 'Invasion! Star System' : 'Star System') : 'Star Core';
     scBtn.classList.toggle('alert', !!(D && !D.over && eg.hidden));
   }, 100);
-  FE.endgame = { C, SYS, HOME, HEART, mapFor, startInvasion, stepDef, def: () => D, planetCost, PL, open };
+  FE.endgame = { C, SYS, HOME, HEART, mapFor, startInvasion, stepDef, def: () => D, planetCost, PL, open, ending };
 });
