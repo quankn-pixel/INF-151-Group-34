@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breach the Surface — Travel Intro</title>
+<style>
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; }
+  body {
+    background:#020205; color:#eef0ff; display:flex; align-items:center; justify-content:center;
+    font-family:"Times New Roman", Times, "Liberation Serif", serif;
+  }
+  .frame {
+    position:relative; overflow:hidden; container-type:inline-size;
+    width:min(86vw, calc((100vh - 120px) * 1.7866)); aspect-ratio:1122 / 628;
+    background:#000; border:1px solid rgba(255,255,255,.06);
+  }
+  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+
+  .letter {
+    position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:54cqw; font-size:2.15cqw; line-height:1.75; letter-spacing:.035em; text-align:left;
+    color:#eef0ff; text-shadow:0 0 .6em rgba(170,185,255,.3);
+    z-index:2; pointer-events:none; user-select:none;
+  }
+  .w { white-space:nowrap; }
+  .c { opacity:0; }
+  .c.on { opacity:1; animation:ink .55s ease-out; }
+  .c.on.instant { animation:none; }
+  .c.b { font-weight:700; }
+  .c.n { color:#8e97c8; }
+  .c.gone { animation:none; opacity:0; filter:blur(2px); transition:opacity .35s ease-out, filter .35s; }
+  @keyframes ink { from { opacity:0; text-shadow:0 0 .9em #fff, 0 0 .3em #fff; } }
+
+  .btn {
+    font:inherit; font-size:20px; line-height:1.2; color:#e9ebf7; background:#0a0c17;
+    border:1px solid #3a3f58; border-radius:6px; padding:8px 18px; cursor:pointer;
+    transition:border-color .2s, box-shadow .2s, background .2s, opacity .6s;
+  }
+  .btn:hover { border-color:#7a82ac; background:#0f1222; box-shadow:0 0 12px rgba(140,155,255,.25); }
+  .btn:focus-visible { outline:2px solid #7f8cff; outline-offset:2px; }
+  .cont { position:absolute; right:3.2cqw; top:50%; transform:translateY(-50%); z-index:3; font-size:1.7cqw; }
+  .cont.hide { opacity:0; pointer-events:none; }
+  .reset { position:fixed; right:17px; bottom:18px; }
+</style>
+</head>
+<body>
+  <div class="frame" id="frame">
+    <canvas id="cv"></canvas>
+    <div class="letter" id="letter"></div>
+    <button class="btn cont" id="cont">Click to Continue</button>
+    <button class="btn cont hide" id="next">Next</button>
+  </div>
+  <button class="btn reset" id="reset">Reset</button>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const REF_W = 1122, PAD = 60, P = REF_W + 2 * PAD, TAU = Math.PI * 2;
+  const frame = $('#frame'), cv = $('#cv'), ctx = cv.getContext('2d'), letter = $('#letter'), contBtn = $('#cont'), nextBtn = $('#next');
+
+  const MAPS = [
+    [ { t: "The world is a shattered wreck, and the invaders are content to wait as it slowly dies. In their hubris, they have forgotten their ancient enemies, and allowed the Great Barrier to wither away. The elements shall gather again. " },
+      { t: "Breach the Surface", cls: 'b' } ],
+    [ { t: "The invaders sleep behind their defenses, manning the walls out of habit instead of purpose. A single crystal won\u2019t be enough to win, but their defenses will be weakened for next time the elements venture forth. " },
+      { t: "Reclaim the Surface", cls: 'b' }, { t: " 1/3", cls: 'n' } ]
+  ];
+  let mapIndex = 0;
+  const WALLS = [{ xt: (556 - 240) / 1122, hp: 5 }, { xt: (930 - 240) / 1122, hp: 10 }];
+  const CFG = {
+    v: 1250, f: .5, count: 70, s0: .8, s1: 1.6, a0: .35, a1: .8, streak: .02,
+    rate: 28, pPeriod: .3, pComma: .15,
+    fadeIn: 1.5, fadeDelay: 1.8, fadeOut: 1.6, dotDelay: .2, textDelay: 1.6, accT: 3, landT: 3.0, ease: 3
+  };
+
+  function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const rnd = mulberry32(11), R = (a, b) => a + (b - a) * rnd();
+
+  /* the letter */
+  const chars = [];
+  function buildLetter(segs, startDelay) {
+    letter.textContent = ''; chars.length = 0; let acc = startDelay;
+    for (const seg of segs) for (const tok of seg.t.split(/(\s+)/)) {
+      if (!tok) continue;
+      if (/^\s+$/.test(tok)) { letter.appendChild(document.createTextNode(' ')); continue; }
+      const w = document.createElement('span'); w.className = 'w';
+      for (const ch of tok) {
+        const el = document.createElement('span'); el.className = 'c' + (seg.cls ? ' ' + seg.cls : ''); el.textContent = ch;
+        w.appendChild(el); chars.push({ el, time: acc });
+        acc += 1 / CFG.rate + (ch === '.' ? CFG.pPeriod : ch === ',' ? CFG.pComma : 0);
+      }
+      acc += 1 / CFG.rate; letter.appendChild(w);
+    }
+  }
+  buildLetter(MAPS[0], CFG.textDelay);
+
+  /* canvas */
+  let K = 1, H = 628;
+  const resize = () => {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    cv.width = Math.max(1, Math.round(frame.clientWidth * dpr)); cv.height = Math.max(1, Math.round(frame.clientHeight * dpr));
+    K = cv.width / REF_W; H = cv.height / K;
+  };
+  new ResizeObserver(resize).observe(frame); resize();
+
+  /* specks */
+  const dots = Array.from({ length: CFG.count }, () => ({ u: rnd(), y: R(.02, .98), s: R(CFG.s0, CFG.s1), a: R(CFG.a0, CFG.a1) }));
+  const wrapX = u => (((u * P - cam * CFG.f) % P) + P) % P - PAD;
+
+  /* state */
+  let t = 0, cam = 0, prevCam = 0, vCur = 0, visV = 0, typeT = 0, nextIdx = 0, dotA = 0, dot0 = 1, fadeT = 0, travelT = 0, accelT = 0;
+  let phase = 'travel', landing = null, camEnd = 0, walls = [];
+  let dust = [], pending = [], pendIdx = 0, dustT = 0, dusting = false;
+  const reveal = (i, instant) => chars[i].el.classList.add('on', ...(instant ? ['instant'] : []));
+
+  contBtn.addEventListener('click', () => {
+    if (nextIdx < chars.length) { while (nextIdx < chars.length) reveal(nextIdx++, true); }
+    else if (!dusting) startDust();
+  });
+  function beginTravel(startDelay) {
+    buildLetter(MAPS[mapIndex], startDelay);
+    typeT = 0; nextIdx = 0; dotA = 0; travelT = 0; accelT = 0; phase = 'travel'; landing = null;
+    dust = []; pending = []; pendIdx = 0; dusting = false;
+    nextBtn.classList.add('hide'); contBtn.classList.remove('hide');
+  }
+  $('#reset').addEventListener('click', () => { mapIndex = 0; walls = []; vCur = 0; beginTravel(CFG.textDelay); });
+  nextBtn.addEventListener('click', () => {            // leave the map: walls slide off left as travel resumes
+    mapIndex = (mapIndex + 1) % MAPS.length; beginTravel(CFG.textDelay);
+  });
+
+  function startDust() {
+    dusting = true; phase = 'landing'; contBtn.classList.add('hide');
+    const cr = cv.getBoundingClientRect(), sx = REF_W / cr.width;
+    const items = chars.map(c => { const r = c.el.getBoundingClientRect();
+      return { el: c.el, x: (r.left - cr.left) * sx, y: (r.top - cr.top) * sx, w: r.width * sx, h: r.height * sx }; });
+    const minX = Math.min(...items.map(i => i.x)), span = Math.max(...items.map(i => i.x)) - minX || 1;
+    for (const it of items) it.delay = (it.x - minX) / span * 1.25 + Math.random() * .3;
+    pending = items.sort((a, b) => a.delay - b.delay); pendIdx = 0; dustT = 0;
+    const n = CFG.ease, D = Math.max(vCur * CFG.landT / n, 1.5 * REF_W);
+    landing = { t: 0, T: CFG.landT, x0: cam, D, v: n * D / CFG.landT, n }; dot0 = dotA; fadeT = 0; camEnd = cam + D; walls = WALLS;
+  }
+
+  function spawnDust(it) {
+    for (let i = 0; i < 7; i++) dust.push({
+      x: it.x + Math.random() * it.w, y: it.y + it.h * .25 + Math.random() * it.h * .6,
+      vx: -(20 + Math.random() * 120), vy: -50 + Math.random() * 75,
+      s: .8 + Math.random() * 1.5, age: 0, life: 1 + Math.random() * 1.4, a: .5 + Math.random() * .5, ph: Math.random() * TAU
+    });
+  }
+
+  const wallX = w => w.xt * REF_W + (camEnd - cam);
+  function drawWall(w) {
+    const xt = wallX(w);
+    if (xt > REF_W + 120) return;
+    const h = 58 * H / 628, c = H, Rr = (c * c / 4 + h * h) / (2 * h), cx = xt + h - Rr, cy = H / 2, th = Math.asin((c / 2) / Rr);
+    ctx.beginPath(); ctx.arc(cx, cy, Rr, -th, th);
+    ctx.strokeStyle = 'rgba(170,176,205,.7)'; ctx.lineWidth = 1.6; ctx.stroke();
+    const ly = H * .052, lx = cx + Math.sqrt(Rr * Rr - (ly - cy) ** 2) - 9;
+    ctx.fillStyle = 'rgba(160,165,190,.55)'; ctx.font = '15px "Times New Roman", Times, serif';
+    ctx.textAlign = 'center'; ctx.fillText(String(w.hp), lx, ly + 5);
+  }
+
+  let last = performance.now();
+  (function loop(now) {
+    const raw = Math.min(.05, (now - last) / 1000); last = now; t += raw;
+
+    if (phase === 'travel') {
+      typeT += raw;
+      while (nextIdx < chars.length && chars[nextIdx].time <= typeT) reveal(nextIdx++, false);
+      travelT += raw;                                                  // specks fade in first, before the text
+      dotA = Math.min(1, Math.max(0, (travelT - CFG.dotDelay) / CFG.fadeIn));
+    }
+
+    let vNow;
+    if (landing) {
+      landing.t += raw; const u = Math.min(1, landing.t / landing.T), n = landing.n;
+      cam = landing.x0 + landing.D * (1 - Math.pow(1 - u, n)); vNow = landing.v * Math.pow(1 - u, n - 1);
+      if (u >= 1) { cam = camEnd; landing = null; phase = 'landed'; vCur = 0; vNow = 0; nextBtn.classList.remove('hide'); }
+    } else if (phase === 'landed') vNow = 0;
+    else { accelT += raw; const u = Math.min(1, accelT / CFG.accT); vCur = CFG.v * u * u * (3 - 2 * u); cam += vCur * raw; vNow = vCur; }  // smoothstep ease-in
+    if (phase === 'landing' || phase === 'landed') {   // specks outlast the text, then fade to black
+      fadeT += raw; dotA = Math.max(0, dot0 * (1 - (fadeT - CFG.fadeDelay) / CFG.fadeOut));
+    }
+    if (raw > 0) visV += ((cam - prevCam) / raw - visV) * .4;
+    prevCam = cam;
+
+    if (pendIdx < pending.length) {
+      dustT += raw;
+      while (pendIdx < pending.length && pending[pendIdx].delay <= dustT) { const it = pending[pendIdx++]; it.el.classList.add('gone'); spawnDust(it); }
+    }
+    for (let i = dust.length - 1; i >= 0; i--) {
+      const p = dust[i]; p.age += raw;
+      if (p.age >= p.life) { dust.splice(i, 1); continue; }
+      const drag = Math.max(0, 1 - 1.2 * raw); p.vx *= drag; p.vy *= drag;
+      p.x += p.vx * raw - vNow * .3 * raw; p.y += p.vy * raw + Math.sin(t * 4 + p.ph) * 14 * raw;
+    }
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(K, 0, 0, K, 0, 0);
+    if (dotA > 0) {
+      ctx.fillStyle = ctx.strokeStyle = '#fff'; ctx.lineCap = 'round';
+      for (const d of dots) {
+        const x = wrapX(d.u), y = d.y * H, len = visV * CFG.f * CFG.streak;
+        ctx.globalAlpha = d.a * dotA;
+        if (len > d.s * 1.2) { ctx.lineWidth = d.s; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke(); }
+        else { ctx.beginPath(); ctx.arc(x, y, d.s * .6, 0, TAU); ctx.fill(); }
+      }
+    }
+    ctx.globalAlpha = 1;
+    walls = walls.filter(w => wallX(w) > -150);
+    for (const w of walls) drawWall(w);
+    ctx.fillStyle = '#dfe4ff';
+    for (const p of dust) { ctx.globalAlpha = p.a * Math.pow(1 - p.age / p.life, 1.2); ctx.fillRect(p.x, p.y, p.s, p.s); }
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(loop);
+  })(last);
+})();
+</script>
+</body>
+</html>

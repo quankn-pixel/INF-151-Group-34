@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Golems</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#05070f;--panel:#070a14;--line:#1a2033;--text:#d8dcea;--dim:#7d86a3;color-scheme:dark}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Georgia,"Times New Roman",serif;padding:28px 20px 40px}
+h1{font-weight:400;letter-spacing:.15em;text-align:center;margin:0 0 4px;font-size:1.7rem}
+.sub{text-align:center;color:var(--dim);margin:0 0 26px;font-size:.95rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;max-width:1040px;margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--line);padding:14px}
+.card h2{font-weight:400;font-size:1.15rem;margin:0 0 2px}
+.card h2 small{font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;margin-right:8px}
+.card p{margin:0 0 8px;color:var(--dim);font-size:.85rem;line-height:1.4}
+canvas{width:100%;height:auto;display:block;background:#04060d}
+</style>
+</head>
+<body>
+<h1>Golems</h1>
+<p class="sub">Facing a wall on the right.</p>
+<div class="grid" id="grid"></div>
+<script>
+let cx=210;const W=460,H=320,cy=160,Wx=436,WH='#fff';
+const PAL={fire:{c:'#ff6a33',c2:'#ffb36b'},earth:{c:'#b9884e',c2:'#e0b97e'},water:{c:'#3d8bf0',c2:'#8cc4ff'},air:{c:'#bfe6f5',c2:'#ffffff'}};
+let K=PAL.fire;
+const R=(a,b)=>a+Math.random()*(b-a),ease=p=>p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2;
+function sq(g,x,y,s,o={}){
+  const col=o.col||K.c;g.save();g.translate(x,y);g.rotate(o.rot||0);
+  g.shadowColor=col;g.shadowBlur=o.glow??14;g.fillStyle=col;g.globalAlpha=o.a??1;
+  g.fillRect(-s/2,-s/2,s,s);g.shadowBlur=0;
+  if(o.bd){g.strokeStyle='#000';g.lineWidth=o.bd*2;g.strokeRect(-s/2,-s/2,s,s)}
+  if(o.core!==0){g.fillStyle=WH;const c=s*(o.core||.5);g.fillRect(-c/2,-c/2,c,c)}
+  g.restore();
+}
+function ring(g,x,y,s,col,w,a,rot){
+  g.save();g.translate(x,y);g.rotate(rot||0);g.strokeStyle=col||K.c;g.lineWidth=w||2;g.globalAlpha=Math.max(a??1,0);
+  g.shadowColor=col||K.c;g.shadowBlur=10;g.strokeRect(-s/2,-s/2,s,s);g.restore();
+}
+function emit(S,x,y,vx,vy,l,s,c,gr){S.p.push({x,y,vx,vy,l,m:l,s,c:c||K.c2,g:gr||0})}
+function rate(S,k,dt,f){S.acc=(S.acc||0)+dt*k;while(S.acc>1){S.acc--;f()}}
+function parts(g,S,dt){
+  S.p=S.p.filter(p=>p.l>0);
+  S.p.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.l-=dt;
+    const q=Math.max(p.l/p.m,0),s=p.s*Math.sqrt(q);
+    g.save();g.globalAlpha=q;g.fillStyle=p.c;g.shadowColor=p.c;g.shadowBlur=4;g.fillRect(p.x-s/2,p.y-s/2,s,s);g.restore()});
+}
+const DIRT=['#8a5f34','#a47440','#6b6258','#d0aa70','#5a5147'],pick=a=>a[Math.floor(Math.random()*a.length)];
+const burst=(S,x,y,n,sp,col,l)=>{for(let k=0;k<n;k++){const a=R(0,6.28),v=R(sp*.3,sp);emit(S,x,y,Math.cos(a)*v,Math.sin(a)*v,R(l*.5,l),R(2,4.5),col,0)}};
+
+const wx=y=>{const u=(y-cy)/150;return Wx-14*(1-u*u)};
+function wall(g,f){g.save();g.lineCap='round';
+  [[14,'rgba(40,48,70,.45)',0],[3,'rgba(255,255,255,'+(.8+f*.2)+')',6+f*22]].forEach(([w,c,b])=>{g.lineWidth=w;g.strokeStyle=c;g.shadowColor='#fff';g.shadowBlur=b;
+    g.beginPath();for(let y=10;y<=H-10;y+=5)y>10?g.lineTo(wx(y),y):g.moveTo(wx(y),y);g.stroke()});g.restore()}
+const wf=(S,t)=>S.hit!==undefined?Math.max(0,1-(t-S.hit)/.35):0;
+/* Earth: fists pull back, flare, slam forward. Dirt and stone still fall down. */
+function slam(g,t,dt,S){
+  const P=2.6,ph=t%P,cyc=Math.floor(t/P);let h,ch;
+  if(ph<1.5){h=-ease(ph/1.5);ch=ph/1.5}else if(ph<1.65){h=-1+(ph-1.5)/.15*1.6;ch=1}else{h=.6*Math.max(0,1-(ph-1.65)/.6);ch=Math.max(0,1-(ph-1.65)/.5)}
+  if(ph>=1.65&&S.cyc!==cyc){S.cyc=cyc;S.hit=t;for(let k=0;k<22;k++){const d=k%2?1:-1;
+    emit(S,cx+62,cy+d*R(66,100),R(20,130),R(-150,-20),R(.5,1),k%3?R(2,4):R(5,8),pick(DIRT),360)}}
+  if(ch>.3)rate(S,10*ch,dt,()=>emit(S,cx+R(-46,46),cy+52,R(-6,6),R(0,20),R(.4,.7),R(2,3.5),pick(DIRT),300));
+  const bob=ph<1.5?-ch*6:(S.hit!==undefined&&t-S.hit<.25?4*(1-(t-S.hit)/.25):0);
+  wall(g,wf(S,t));
+  if(S.hit!==undefined){const q=(t-S.hit)/.8;if(q<1)ring(g,cx+bob,cy,100+q*140,K.c,2,(1-q)*.55)}
+  [-1,1].forEach(d=>sq(g,cx+10+h*62,cy+d*(86+h*6),32+ch*6,{glow:8+ch*16,core:.3+ch*.45,bd:1}));
+  sq(g,cx+bob,cy,100,{glow:12+ch*22,core:.45+ch*.22,bd:1});parts(g,S,dt);
+}
+/* Fire: no arms. The core swells, the fireball leaves, the core resets. */
+function fireball(g,t,dt,S){
+  const P=3,ph=t%P,cyc=Math.floor(t/P),c=ph<1.5?ph/1.5:Math.max(0,1-(ph-1.5)/.25),x=cx+(ph-1.5)*260,end=1.5+(Wx-20-cx)/260;
+  if(ph<1.5)rate(S,50*c,dt,()=>{const a=R(0,6.28);emit(S,cx+Math.cos(a)*62,cy+Math.sin(a)*62,-Math.cos(a)*140,-Math.sin(a)*140,.4,3)});
+  wall(g,wf(S,t));
+  sq(g,cx,cy,100,{glow:20+c*24,core:.5+c*.16,bd:1});
+  if(ph>=1.5&&ph<end){sq(g,x,cy,36+Math.min(1,(ph-1.5)/.4)*14,{glow:34,core:.55,rot:t*3});
+    rate(S,90,dt,()=>emit(S,x-20,cy+R(-14,14),R(-60,-10),R(-20,20),R(.3,.6),R(2,5),K.c2,0))}
+  else if(ph>=end&&S.cyc!==cyc){S.cyc=cyc;burst(S,Wx-16,cy,34,200,K.c2,.7);S.hit=t}
+  if(S.hit&&t-S.hit<.5){const q=(t-S.hit)/.5;ring(g,Wx-16,cy,30+q*90,K.c,2,1-q)}
+  parts(g,S,dt);
+}
+/* Water: diamond ripple spreads from the core. */
+function ripple(g,t,dt,S){
+  const P=3,ph=t%P,ch=Math.min(ph,1),lift=ph<1?ease(ph):Math.max(0,1-(ph-1)/.6);
+  wall(g,0);rate(S,6,dt,()=>emit(S,cx+R(-45,45),cy+R(-45,45),0,R(-40,-15),R(1,1.6),R(2,4),K.c2));
+  if(ph>1)for(let k=0;k<2;k++){const q=(ph-1-k*.18)/1.6;if(q>0&&q<1)ring(g,cx,cy,(70+q*230)*1.414,K.c2,2.5-k,(1-q)*.85,Math.PI/4)}
+  [-1,1].forEach(d=>sq(g,cx+10-lift*34,cy+d*86,32,{glow:14+lift*14,core:.3+lift*.3,bd:1}));
+  sq(g,cx,cy,100,{glow:22+ch*14,core:.5+ch*.14+Math.sin(t*3)*.03,bd:1});parts(g,S,dt);
+}
+/* Air: dome shell, fast jabs forward. Each fist core swells just before it lands. */
+function dome(g,t,dt,S){
+  const r0=128;S.inc=S.inc||[];S.fl=S.fl||[];
+  wall(g,0);
+  g.save();g.fillStyle='rgba(255,255,255,.07)';g.strokeStyle=WH;g.shadowColor=WH;g.shadowBlur=12;g.lineWidth=2;g.globalAlpha=.9;
+  g.beginPath();g.arc(cx,cy,r0,0,7);g.fill();g.stroke();g.shadowBlur=0;g.globalAlpha=.25;g.lineWidth=1;g.beginPath();g.arc(cx,cy,r0-8,0,7);g.stroke();g.restore();
+  rate(S,1.8,dt,()=>S.inc.push({a:R(-1,1),r:160}));
+  S.inc=S.inc.filter(e=>{e.r-=170*dt;if(e.r<=r0){const x=cx+Math.cos(e.a)*r0,y=cy+Math.sin(e.a)*r0;
+    for(let k=0;k<10;k++){const b=e.a+R(-.9,.9),v=R(40,130);emit(S,x,y,Math.cos(b)*v,Math.sin(b)*v,R(.25,.5),R(2,3.5),WH,0)}
+    S.fl.push({a:e.a,t});return false}
+    sq(g,cx+Math.cos(e.a)*e.r,cy+Math.sin(e.a)*e.r,9,{core:0,col:'#ff6a33',glow:6,rot:e.r*.1});return true});
+  S.fl=S.fl.filter(f=>{const q=(t-f.t)/.4;if(q>=1)return false;g.save();g.strokeStyle=WH;g.globalAlpha=1-q;g.lineWidth=4;g.shadowColor=WH;g.shadowBlur=12;
+    g.beginPath();g.arc(cx,cy,r0,f.a-.35,f.a+.35);g.stroke();g.restore();return true});
+  [-1,1].forEach((d,i)=>{const f=k=>{const sw=Math.sin((t-k*.025)*8+i*Math.PI);return[cx+10-sw*38,cy+d*(84+sw*14),sw]};
+    for(let k=4;k>0;k--){const[x,y]=f(k);sq(g,x,y,32,{core:0,glow:0,a:.09*(5-k)/1.5})}
+    const[x,y,sw]=f(0),ce=Math.pow(Math.max(0,((1-sw)/2-.6)/.4),2);
+    sq(g,x,y,32+ce*6,{glow:16+ce*22,core:.4+ce*.4,bd:1})});
+  sq(g,cx,cy,100,{glow:24,core:.6+Math.sin(t*4)*.04,bd:1});parts(g,S,dt);
+}
+const CARDS=[
+['earth','Earth','Charge and Slam','Right up against the wall. Fists pull back and flare, then slam forward. Dirt and stone kick up and fall.',slam,354],
+['fire','Fire','Fireball','Set well back from the wall. The core swells, the fireball crosses the field and bursts on the wall.',fireball,120],
+['water','Water','Healing Ripple','Set back from the wall. A diamond ripple spreads outward from the core.',ripple,190],
+['air','Air','Dome Shell','The dome touches the wall. Fast jabs forward; each fist core swells just before it lands.',dome,294]];
+const grid=document.getElementById('grid'),dpr=Math.min(window.devicePixelRatio||1,2);
+const V=CARDS.map(([pal,el,name,note,draw,gx])=>{
+  const d=document.createElement('div');d.className='card';
+  d.innerHTML='<h2><small style="color:'+PAL[pal].c+'">'+el+'</small>'+name+'</h2><p>'+note+'</p>';
+  const cv=document.createElement('canvas');cv.width=W*dpr;cv.height=H*dpr;d.appendChild(cv);grid.appendChild(d);
+  const g=cv.getContext('2d');g.scale(dpr,dpr);cx=gx;return{pal,draw,g,gx,S:{p:[]}};
+});
+let last=0;
+function frame(ms){
+  const t=ms/1000,dt=Math.min(t-last,.05);last=t;
+  V.forEach(v=>{K=PAL[v.pal];cx=v.gx;v.g.clearRect(0,0,W,H);v.draw(v.g,t,dt,v.S);
+    sq(v.g,30,H-30,32,{glow:8,core:.4})}); // tier 1 unit for size reference
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
