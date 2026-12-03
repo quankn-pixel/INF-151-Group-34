@@ -24,13 +24,15 @@ FE.module(function (FE) {
   const HEAL = '#8fdcff', ZAP = '#ffe45c', LASER = '#ff5a4a';              // the colour of healing, of the mage's lightning, and of the cannon's laser
 
   const C = FE.combat = { active: false };
+  if (FE.DEV) C.dbg = () => ({ units, enemies, roster, shots, target, T });     // developer mode only: lets a test read the field
   let cv, ctx, dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;          // canvas size, map units -> pixels
-  let map, roster, units, queue, waves, wi, enemies, target, parts, rings, bolts, lasers, orbs, selected, swarm = { x: 0, y: 0 };
+  let map, roster, units, queue, waves, wi, enemies, target, parts, rings, bolts, lasers, orbs, shots = [], selected, swarm = { x: 0, y: 0 }, SPD = CFG.unitSpeed;
   let T = 0, running = false, started = false, paused = false, modal = false, speedIdx = 0, spawnT = 0, over = false, endT = 0, dustGained = 0, armedAt = 0, last = performance.now();
   let arrows = [], tagSig = '', kills = {}, wallHit = {};                  // what this fight destroyed: enemies killed by kind, damage dealt to each wall
   const spr = {};
 
   const totalDust = list => list.reduce((n, u) => n + u.dust, 0);
+  const small = () => roster.filter(u => !u.big);                       // tier 1 units: golems and the primordial are never abandoned
 
   // a soft glow, one per colour
   function sprite(key, color) {
@@ -96,7 +98,7 @@ FE.module(function (FE) {
 
   function ventureTo(idx) {
     const s = FE.state;
-    if (C.active || FE.collapsing || FE.UNITS.every(u => !s.units[u.id])) return;
+    if (C.active || FE.collapsing || (FE.UNITS.every(u => !s.units[u.id]) && !FE.readyBig().length)) return;
     s.expedition = {}; s.expStarted = false;
     FE.UNITS.forEach(u => { s.expedition[u.id] = s.units[u.id]; s.units[u.id] = 0; });
     FE.save();
@@ -105,7 +107,8 @@ FE.module(function (FE) {
 
   function begin(m) {
     map = m; C.active = true;
-    roster = []; units = []; queue = []; waves = []; wi = 0; parts = []; rings = []; bolts = []; lasers = []; arrows = []; orbs = []; selected = null; target = null;
+    roster = []; units = []; queue = []; waves = []; wi = 0; parts = []; rings = []; bolts = []; lasers = []; arrows = []; orbs = []; shots = []; selected = null; target = null;
+    SPD = CFG.unitSpeed * FE.speedAura();                                          // Twister: every unit is 20% faster
     dustGained = 0; over = false; endT = 0; T = 0; spawnT = 0; kills = {}; wallHit = {};
     running = false; started = false; paused = false; modal = false; speedIdx = 0; tagSig = '';
     let id = 0;
@@ -118,10 +121,20 @@ FE.module(function (FE) {
                       slot: rand(-Math.PI, Math.PI), lay: r < .55 ? 0 : r < .87 ? 1 : 2 });   // slot / lay: where around an enemy this unit likes to stand
       }
     });
+    // golems and the primordial that are ready (a fallen one is still on its way back: see FE.readyBig)
+    FE.readyBig().forEach(b => {
+      const golem = b.kind === 'golem', def = (golem ? FE.GOLEMS : FE.PRIMS).find(x => x.id === b.el), cfg = golem ? FE.GOLEM : FE.PRIM;
+      const st = golem ? FE.golemStats(b.el) : Object.assign({ shield: 0 }, FE.primStats(b.el));
+      roster.push({ id: ++id, el: b.el, name: def.name, big: b.kind, def, core: b.core, size: cfg.size, speed: cfg.speed, hp: st.hp, max: st.hp, atk: st.atk, dust: cfg.dust,
+                    shield: st.shield, shieldMax: st.shield, domeHit: 0, spawned: false, dead: false, x: 0, y: 0, vx: 0, vy: 0, cd: def.every * rand(.5, 1), age: 0, born: 0,
+                    flare: 0, heal: 0, hit: 0, pend: 0, hits: 0, hitT: -9, fistT: {}, face: 0, busy: false, spin: 0, slot: rand(-Math.PI, Math.PI), lay: 0 });
+    });
     queue = roster.slice().sort((a, b) => b.max - a.max || a.atk - b.atk);        // most health first, then least damage first
     // one wave (a column) per kind of unit, in that order; a kind with more units than fit in a column fills several
     const cap = Math.max(1, Math.floor((map.height - 2) / CFG.colSpacing)), kinds = [];
-    queue.forEach(u => { let g = kinds.find(k => k.el === u.el); if (!g) kinds.push(g = { el: u.el, list: [] }); g.list.push(u); });
+    const bigs = queue.filter(u => u.big);
+    if (bigs.length) waves.push(bigs);                                              // golems and the primordial come first, in one column of their own
+    queue.forEach(u => { if (u.big) return; let g = kinds.find(k => k.el === u.el); if (!g) kinds.push(g = { el: u.el, list: [] }); g.list.push(u); });
     kinds.forEach(g => { for (let i = 0; i < g.list.length; i += cap) waves.push(g.list.slice(i, i + cap)); });
 
     enemies = map.enemies.map((f, i) => f.type === 'wall' ? makeWall(f, i) : makeFoe(f, i));
@@ -129,13 +142,144 @@ FE.module(function (FE) {
     $('c-title').textContent = map.name;
     $('c-pause').textContent = 'Pause'; $('c-speed').innerHTML = CFG.speeds[0] + '&times;'; $('c-paused').hidden = true;
     closePanel();
-    const cs = $('c-start');
-    cs.hidden = false; cs.classList.add('wait');                                    // nothing happens until it is clicked. While the screen slides over it is invisible and lets clicks through,
-    armedAt = performance.now() + 1000;                                             // so the words never show before a click would count (a click during the slide used to be swallowed)
-    setTimeout(() => { if (C.active && map === m && !started) cs.classList.remove('wait'); }, 1000);
+    $('c-start').hidden = true;
     FE.goto(3);
     fit(); drawTags();
-    setTimeout(() => { if (C.active && map === m && !started) $('c-start').focus({ preventScroll: true }); }, 950);
+    startTrip(m);                                                                    // the travel intro; the start screen comes when it lands
+  }
+  // after the travel intro: nothing happens until the start screen is clicked
+  function showStart() {
+    const cs = $('c-start'), m = map;
+    cs.hidden = false; cs.classList.add('wait');                                    // it fades in, and a click only counts once it can be seen
+    armedAt = performance.now() + 350;
+    setTimeout(() => { if (C.active && map === m && !started) { cs.classList.remove('wait'); cs.focus({ preventScroll: true }); } }, 350);
+  }
+
+  // ---------------------------------------------------------------- the travel intro (the team's Travel Intro mock-up)
+  // Specks of light streak past while the map's text is written out, letter by letter. Click to Continue (or press Enter or the
+  // space bar) writes the rest at once; a second click turns the letters to dust, the journey slows down, and the battlefield
+  // slides in from the right. A map you have been to before shows its text at once. Escape skips to the battlefield.
+  // Distances are in the mock-up's pixels: the field is REF_W wide.
+  const TRIP = { REF_W: 1122, PAD: 60, v: 1250, f: .5, count: 80, s0: .9, s1: 1.8, a0: .5, a1: 1, streak: .02, rate: 28, pPeriod: .3, pComma: .15,
+                 fadeIn: 1.5, fadeDelay: 1.8, fadeOut: 1.6, dotDelay: .2, textDelay: 1.4, accT: 3, landT: 3, ease: 3 };
+  let trip = null, tripCv, tripCtx, tripK = 1, tripH = 628;
+  const tripSpecks = Array.from({ length: TRIP.count }, (_, i) => ({ u: hs(i, 1), y: .02 + .96 * hs(i, 2), s: TRIP.s0 + (TRIP.s1 - TRIP.s0) * hs(i, 3), a: TRIP.a0 + (TRIP.a1 - TRIP.a0) * hs(i, 4), c: hs(i, 5) < .18 ? '#cfe0ff' : '#ffffff' }));
+  function tripText(m) {
+    const segs = m.intro ? [{ t: m.intro[0] + (m.intro[1] ? ' ' : '') }].concat(m.intro[1] ? [{ t: m.intro[1], cls: 'b' }] : []) : [{ t: '<placeholder>', cls: 'n' }];
+    const box = $('trip-letter'), chars = []; let acc = TRIP.textDelay;
+    box.textContent = '';
+    for (const seg of segs) for (const tok of seg.t.split(/(\s+)/)) {
+      if (!tok) continue;
+      if (/^\s+$/.test(tok)) { box.appendChild(document.createTextNode(' ')); continue; }
+      const w = document.createElement('span'); w.className = 'w';
+      for (const ch of tok) {
+        const el = document.createElement('span'); el.className = 'c' + (seg.cls ? ' ' + seg.cls : ''); el.textContent = ch;
+        w.appendChild(el); chars.push({ el, time: acc });
+        acc += 1 / TRIP.rate + (ch === '.' ? TRIP.pPeriod : ch === ',' ? TRIP.pComma : 0);
+      }
+      acc += 1 / TRIP.rate; box.appendChild(w);
+    }
+    return chars;
+  }
+  function startTrip(m) {
+    const seen = FE.state.introSeen || (FE.state.introSeen = {}), again = !!seen[m.id];
+    seen[m.id] = true;
+    trip = { phase: 'travel', cam: 0, prevCam: 0, vCur: 0, visV: 0, typeT: 0, nextIdx: 0, dotA: 0, dot0: 1, fadeT: 0, travelT: 0, accelT: 0, landing: null, camEnd: Infinity,
+             chars: tripText(m), dust: [], pending: [], pendIdx: 0, dustT: 0, t: 0 };
+    if (again) trip.chars.forEach(c => { c.time = TRIP.textDelay * .6; });           // been here before: the text appears at once
+    $('trip').hidden = false; $('trip').classList.remove('gone', 'passive'); $('trip-cont').classList.remove('hide');
+    tripFit();
+  }
+  function tripFit() {
+    const f = $('c-field'); if (!tripCv || !f) return;
+    const d = Math.min(devicePixelRatio || 1, 2);
+    tripCv.width = Math.max(1, Math.round(f.clientWidth * d)); tripCv.height = Math.max(1, Math.round(f.clientHeight * d));
+    tripK = tripCv.width / TRIP.REF_W; tripH = tripCv.height / tripK;
+  }
+  const reveal = (c, instant) => c.el.classList.add('on', ...(instant ? ['instant'] : []));
+  function tripContinue() {
+    if (!trip || trip.phase !== 'travel') return;
+    if (trip.nextIdx < trip.chars.length) { while (trip.nextIdx < trip.chars.length) reveal(trip.chars[trip.nextIdx++], true); return; }
+    // the letters turn to dust, left to right, and the journey slows down onto the battlefield
+    trip.phase = 'landing'; $('trip-cont').classList.add('hide'); $('trip').classList.add('passive');
+    const cr = tripCv.getBoundingClientRect(), sx = TRIP.REF_W / (cr.width || 1);
+    const items = trip.chars.map(c => { const r = c.el.getBoundingClientRect(); return { el: c.el, x: (r.left - cr.left) * sx, y: (r.top - cr.top) * sx, w: r.width * sx, h: r.height * sx }; });
+    const minX = Math.min(...items.map(i => i.x)), span = Math.max(...items.map(i => i.x)) - minX || 1;
+    for (const it of items) it.delay = (it.x - minX) / span * 1.25 + Math.random() * .3;
+    trip.pending = items.sort((a, b) => a.delay - b.delay);
+    const n = TRIP.ease, D = Math.max(trip.vCur * TRIP.landT / n, 1.5 * TRIP.REF_W);
+    trip.landing = { t: 0, T: TRIP.landT, x0: trip.cam, D, v: n * D / TRIP.landT, n }; trip.dot0 = trip.dotA; trip.fadeT = 0; trip.camEnd = trip.cam + D;
+  }
+  function tripSkip() {                                                             // straight to the battlefield
+    if (!trip) return;
+    trip.chars.forEach(c => c.el.classList.add('gone'));
+    trip.phase = 'landed'; trip.cam = trip.camEnd = 0; trip.landing = null; trip.dotA = 0; trip.dust = [];
+    endTrip();
+  }
+  function endTrip() {
+    if (!trip) return;
+    trip = null; $('trip').classList.add('gone');
+    setTimeout(() => { if (!trip) $('trip').hidden = true; }, 700);
+    if (C.active && !started && !over && $('c-start').hidden) showStart();
+  }
+  // the battlefield's offset while it slides in, in screen pixels (Infinity while it is still far away)
+  const tripOffset = () => !trip ? 0 : trip.camEnd === Infinity ? Infinity : (trip.camEnd - trip.cam) * (cw / TRIP.REF_W);
+  function stepTrip(raw) {
+    const t = trip; t.t += raw;
+    if (t.phase === 'travel') {
+      t.typeT += raw;
+      while (t.nextIdx < t.chars.length && t.chars[t.nextIdx].time <= t.typeT) reveal(t.chars[t.nextIdx++], false);
+      t.travelT += raw; t.dotA = clamp((t.travelT - TRIP.dotDelay) / TRIP.fadeIn, 0, 1);     // the specks fade in first, before the text
+    }
+    let vNow;
+    if (t.landing) {
+      const L = t.landing; L.t += raw; const u = Math.min(1, L.t / L.T);
+      t.cam = L.x0 + L.D * (1 - Math.pow(1 - u, L.n)); vNow = L.v * Math.pow(1 - u, L.n - 1);
+      if (u >= 1) { t.cam = t.camEnd; t.landing = null; t.phase = 'landed'; vNow = 0; }
+    } else if (t.phase === 'landed') vNow = 0;
+    else { t.accelT += raw; const u = Math.min(1, t.accelT / TRIP.accT); t.vCur = TRIP.v * u * u * (3 - 2 * u); t.cam += t.vCur * raw; vNow = t.vCur; }   // a smooth ease-in
+    if (t.phase !== 'travel') { t.fadeT += raw; t.dotA = Math.max(0, t.dot0 * (1 - (t.fadeT - TRIP.fadeDelay) / TRIP.fadeOut)); }   // the specks outlast the text, then fade
+    if (raw > 0) t.visV += ((t.cam - t.prevCam) / raw - t.visV) * .4;
+    t.prevCam = t.cam;
+    if (t.pendIdx < t.pending.length) {
+      t.dustT += raw;
+      while (t.pendIdx < t.pending.length && t.pending[t.pendIdx].delay <= t.dustT) {
+        const it = t.pending[t.pendIdx++]; it.el.classList.add('gone');
+        for (let i = 0; i < 7; i++) t.dust.push({ x: it.x + Math.random() * it.w, y: it.y + it.h * .25 + Math.random() * it.h * .6, vx: -(20 + Math.random() * 120), vy: -50 + Math.random() * 75,
+          s: .8 + Math.random() * 1.5, age: 0, life: 1 + Math.random() * 1.4, a: .5 + Math.random() * .5, ph: Math.random() * TAU });
+      }
+    }
+    for (let i = t.dust.length - 1; i >= 0; i--) {
+      const p = t.dust[i]; p.age += raw;
+      if (p.age >= p.life) { t.dust.splice(i, 1); continue; }
+      const drag = Math.max(0, 1 - 1.2 * raw); p.vx *= drag; p.vy *= drag;
+      p.x += p.vx * raw - vNow * .3 * raw; p.y += p.vy * raw + Math.sin(t.t * 4 + p.ph) * 14 * raw;
+    }
+    if (t.phase === 'landed' && t.dotA <= 0 && !t.dust.length) endTrip();
+    else if (t.phase === 'landed' && !t.started) { t.started = true; if (C.active && !started && !over) showStart(); }
+  }
+  function drawTrip() {
+    const t = trip, c = tripCtx, P = TRIP.REF_W + 2 * TRIP.PAD;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, tripCv.width, tripCv.height);
+    if (t.phase === 'travel' || t.landing) {                                         // a faint glow of deep space behind the specks (the mock-up was a little too dark)
+      const a = t.phase === 'travel' ? clamp(t.travelT / 1.2, 0, 1) : clamp(1 - t.landing.t / t.landing.T, 0, 1);
+      const gr = c.createRadialGradient(tripCv.width * .45, tripCv.height * .5, 0, tripCv.width * .45, tripCv.height * .5, tripCv.width * .7);
+      gr.addColorStop(0, `rgba(40,52,110,${.34 * a})`); gr.addColorStop(.55, `rgba(16,22,58,${.22 * a})`); gr.addColorStop(1, 'rgba(2,3,10,0)');
+      c.fillStyle = `rgba(3,5,16,${.94 * a})`; c.fillRect(0, 0, tripCv.width, tripCv.height); c.fillStyle = gr; c.fillRect(0, 0, tripCv.width, tripCv.height);
+    }
+    c.setTransform(tripK, 0, 0, tripK, 0, 0);
+    if (t.dotA > 0) {
+      c.lineCap = 'round';
+      for (const d of tripSpecks) {
+        const x = (((d.u * P - t.cam * TRIP.f) % P) + P) % P - TRIP.PAD, y = d.y * tripH, len = t.visV * TRIP.f * TRIP.streak;
+        c.globalAlpha = d.a * t.dotA; c.fillStyle = c.strokeStyle = d.c;
+        if (len > d.s * 1.2) { c.lineWidth = d.s; c.beginPath(); c.moveTo(x, y); c.lineTo(x + len, y); c.stroke(); }
+        else { c.beginPath(); c.arc(x, y, d.s * .6, 0, TAU); c.fill(); }
+      }
+    }
+    c.fillStyle = '#e6ebff';
+    for (const p of t.dust) { c.globalAlpha = p.a * Math.pow(1 - p.age / p.life, 1.2); c.fillRect(p.x, p.y, p.s, p.s); }
+    c.globalAlpha = 1;
   }
 
   function startBattle() {
@@ -147,6 +291,7 @@ FE.module(function (FE) {
 
   function leave() {
     C.active = false; running = false;
+    if (trip) { trip = null; $('trip').hidden = true; }
     $('c-start').hidden = true;
     FE.goto(2);
     setTimeout(() => { if (!C.active) closePanel(); }, 1000);
@@ -175,7 +320,7 @@ FE.module(function (FE) {
   }
 
   function retreat() {
-    const s = FE.state, n = roster.length, d = totalDust(roster);
+    const s = FE.state, t1 = small(), n = t1.length, d = totalDust(t1);
     s.stardust += d; dustGained += d; s.expedition = null; s.expStarted = false;
     FE.toast(n ? `${n} unit${n === 1 ? '' : 's'} abandoned: +${FE.fmt(d)} ${FE.echoWord(d)}.` : 'You left the field.', 4200);
     leave();
@@ -185,16 +330,19 @@ FE.module(function (FE) {
     over = true; running = false;
     const s = FE.state, idx = FE.MAPS.indexOf(map), next = FE.MAPS[idx + 1];
     if (win) {                                                       // survivors come home at once, so closing the page cannot lose them
-      roster.forEach(u => { s.units[u.el]++; });
+      roster.forEach(u => { if (!u.big) s.units[u.el]++; });          // (golems and the primordial never left their cores)
       s.expedition = null; s.expStarted = false;
       const first = !s.cleared[map.id];
       s.cleared[map.id] = true;
       delete s.mapProg[map.id];                                      // the whole map is cleared: everything comes back next time (for testing; Venture Forth moves on anyway)
       s.target = null;                                               // Venture Forth goes to the next map not cleared
       FE.save(); FE.render();
-      const rewardHtml = !map.reward ? ''                                        // (invasion fights have no reward slot)
-        : first ? `<div class="reward"><b>&lt;insert reward here&gt;</b></div>`  // no map gives a real reward yet: every one shows this placeholder
-        : `<p class="dim">&lt;insert reward here&gt; (already claimed)</p>`;
+      // what the first clear gives (map.gives): The Golem gives a golem core, Awaken the Primordial opens the primordial skills
+      let rewardHtml = '';
+      if (map.gives === 'core') {
+        if (!s.coreGiven) { s.coreGiven = true; FE.addCore(); FE.save(); rewardHtml = '<div class="reward"><b>+1 Golem Core</b><br>Golems are open in the Echoes tree. Forge one in the Tier 2 tab.</div>'; }
+        else rewardHtml = '<p class="dim">golem core (already claimed)</p>';
+      } else if (map.gives === 'primordials') rewardHtml = first ? '<div class="reward"><b>The Primordials</b><br>Their skills are open in the Echoes tree. Awaken one in the Tier 3 tab.</div>' : '';
       panel(`<h3>${map.title}</h3>
         <p>echoes gained: <span class="dust">${FE.fmt(dustGained)}</span>${FE.echoIcon}</p>
         ${roster.length ? `<p class="dim">${dustGained === 0 ? 'every unit survived.' : `${roster.length} unit${roster.length === 1 ? '' : 's'} survived.`}</p>` : '<p class="dim">no one survived.</p>'}
@@ -208,7 +356,8 @@ FE.module(function (FE) {
       };
     } else {
       s.expedition = null; s.expStarted = false; FE.save(); FE.render();
-      panel(`<h3>Your army fell</h3><p>echoes gained: <span class="dust">${FE.fmt(dustGained)}</span>${FE.echoIcon}</p>
+      const healer = roster.length ? '<p class="dim">The Water Golem cannot fight alone. It came home.</p>' : '';
+      panel(`<h3>${roster.length ? 'Your army could not win' : 'Your army fell'}</h3><p>echoes gained: <span class="dust">${FE.fmt(dustGained)}</span>${FE.echoIcon}</p>${healer}
         ${report()}
         ${s.mapProg[map.id] ? '<p class="rep">what you destroyed stays destroyed.</p>' : ''}
         <div class="btns"><button class="el" id="p-back" type="button">Back</button></div>`);
@@ -219,7 +368,7 @@ FE.module(function (FE) {
   // the end-of-fight table: enemies killed on the left, damage to walls on the right. The biggest wall on the map is the main wall,
   // the others are auxiliary walls (numbered from the left).
   function report() {
-    const names = { sleeper: 'sleeper', brute: 'brute', stick: 'stick fighter', mage: 'mage', giant: 'giant', golem: 'golem', primordial: 'primordial', archer: 'archer', cannon: 'cannon' };
+    const names = { sleeper: 'sleeper', brute: 'brute', stick: 'stick fighter', mage: 'mage', giant: 'giant', golem: 'golem', primordial: 'primordial', archer: 'archer', cannon: 'cannon' };   // (enemies)
     const k = Object.keys(kills).map(t => `${kills[t]} ${names[t] || t}${kills[t] === 1 ? '' : 's'}`);
     const walls = enemies.filter(e => e.kind === 'wall'), main = walls.reduce((b, e) => !b || e.max > b.max ? e : b, null);
     const aux = walls.filter(e => e !== main).sort((x, y) => x.cx - y.cx);
@@ -237,11 +386,12 @@ FE.module(function (FE) {
     if (!C.active || over) return;
     if (!started) { cancelVenture(); return; }
     modal = true;
-    const n = roster.length, d = totalDust(roster);
+    const t1 = small(), n = t1.length, d = totalDust(t1), b = roster.length - n;
     panel(`<h3>Retreat?</h3>
-      <p>Abandon your ${n} unit${n === 1 ? '' : 's'}? They are lost for good.</p>
-      <p>You would gain <span class="dust">${FE.fmt(d)}</span> ${FE.echoWord(d)} from them.</p>
-      <div class="btns"><button class="el" id="p-yes" type="button">Abandon them</button><button class="el" id="p-no" type="button">Keep fighting</button></div>`);
+      ${n ? `<p>Abandon your ${n} unit${n === 1 ? '' : 's'}? They are lost for good.</p>
+      <p>You would gain <span class="dust">${FE.fmt(d)}</span> ${FE.echoWord(d)} from them.</p>` : '<p>Leave the field?</p>'}
+      ${b ? `<p class="dim">${b === 1 ? 'Your golem or primordial comes' : 'Your golems and primordial come'} home unharmed.</p>` : ''}
+      <div class="btns"><button class="el" id="p-yes" type="button">${n ? 'Abandon them' : 'Leave'}</button><button class="el" id="p-no" type="button">Keep fighting</button></div>`);
     $('p-yes').onclick = retreat;
     $('p-no').onclick = closePanel;
   }
@@ -279,19 +429,29 @@ FE.module(function (FE) {
     const j = roster.indexOf(u); if (j >= 0) roster.splice(j, 1);
     if (selected === u.id) selected = null;
     FE.state.stardust += u.dust; dustGained += u.dust;
+    const ex = FE.state.expedition; if (!u.big && ex && ex[u.el] > 0) ex[u.el]--;   // (FE.recoverExpedition pays only for those still out)
     pop(u);
+    if (u.big) {                                                                      // it is not lost: it comes back after a while
+      const cfg = u.big === 'golem' ? FE.GOLEM : FE.PRIM, back = Date.now() + cfg.respawn * 1000;
+      if (u.big === 'golem') { const c = FE.state.cores[u.core]; if (c) c.readyAt = back; } else FE.state.prim.readyAt = back;
+      ring(u.x, u.y, FE.PAL[u.el].glow, .9, u.size * .5, u.size * 2.2); burst(u.x, u.y, '#ffffff', 30, 3, 14);
+      FE.toast(`${u.name} fell: +${FE.fmt(u.dust)} echoes. It comes back in ${FE.minutes(cfg.respawn)}.`, 4200);
+      FE.save();
+    }
   }
 
-  // a unit hits an enemy
-  function strike(u, e) {
-    u.flare = 1;
-    if (e.kind === 'wall') wallHit[e.i] = (wallHit[e.i] || 0) + Math.min(u.atk, e.hp);
-    e.hp -= u.atk; e.flash = 1; e.aggroed = true;
-    const q = surfacePoint(e, u.x, u.y);
-    for (let i = 0; i < 2; i++) parts.push({ x: q.x, y: q.y, vx: rand(-6, 1), vy: rand(-4, 4), age: 0, life: rand(.15, .35), c: FE.PAL[u.el].glow, r: rand(.12, .22) });
+  // an enemy takes damage from (fx, fy): a unit's hit, a golem's slam, a fireball
+  function damage(e, dmg, el, fx, fy) {
+    if (e.dead) return;
+    if (e.kind === 'wall') wallHit[e.i] = (wallHit[e.i] || 0) + Math.min(dmg, e.hp);
+    e.hp -= dmg; e.flash = 1; e.aggroed = true;
+    const q = surfacePoint(e, fx, fy);
+    for (let i = 0; i < 2; i++) parts.push({ x: q.x, y: q.y, vx: rand(-6, 1), vy: rand(-4, 4), age: 0, life: rand(.15, .35), c: FE.PAL[el].glow, r: rand(.12, .22) });
     if (e.hp <= 0) { e.hp = 0; e.kind === 'wall' ? breakWall(e) : (breakFoe(e), kills[e.kind] = (kills[e.kind] || 0) + 1); }
     if (e.kind === 'wall' || e.dead) remember(e);
   }
+  // a unit hits an enemy
+  function strike(u, e) { u.flare = 1; damage(e, u.atk, u.el, u.x, u.y); }
 
   // a water speck mends the most hurt ally nearby with a tiny orb, instead of attacking. It never heals past full health:
   // orbs still in flight count toward an ally's health (pend), so no one is sent more than they can use.
@@ -327,16 +487,146 @@ FE.module(function (FE) {
     }
   }
 
+  // ---------------------------------------------------------------- golems and the primordial
+  // The Air Golem's dome stops arrows, lasers and lightning that cross it, until its shield is used up. Returns where the shot
+  // met the dome (and takes the damage off the shield), or null when no dome is in the way.
+  const domeR = u => u.size * 1.28;
+  function domeBlock(x1, y1, x2, y2, dmg) {
+    let best = null, bt = Infinity;
+    for (const u of units) {
+      if (u.big !== 'golem' || u.el !== 'air' || u.shield <= 0) continue;
+      const R = domeR(u), dx = x2 - x1, dy = y2 - y1, fx = x1 - u.x, fy = y1 - u.y, a = dx * dx + dy * dy || 1e-6, b = 2 * (fx * dx + fy * dy), c = fx * fx + fy * fy - R * R;
+      if (c <= 0) continue;                                                 // the shot starts inside the dome: nothing to stop
+      const disc = b * b - 4 * a * c; if (disc < 0) continue;
+      const t = (-b - Math.sqrt(disc)) / (2 * a);
+      if (t >= 0 && t <= 1 && t < bt) { bt = t; best = u; }
+    }
+    if (!best) return null;
+    const x = x1 + (x2 - x1) * bt, y = y1 + (y2 - y1) * bt;
+    best.shield = Math.max(0, best.shield - dmg); best.domeHit = 1;
+    burst(x, y, '#ffffff', 8, 2, 7); ring(x, y, '#ffffff', .3, .2, 1.4);
+    if (best.shield <= 0) { ring(best.x, best.y, '#ffffff', .6, domeR(best), domeR(best) * 1.6); burst(best.x, best.y, '#dff4fc', 24, 4, 12); }
+    return { x, y };
+  }
+  // the Water Golem: every few seconds a ripple heals every unit near it (itself too)
+  function pulseHeal(u) {
+    const R = u.def.healR;
+    for (const o of units) {
+      if (o.dead || o.hp >= o.max || Math.hypot(o.x - u.x, o.y - u.y) > R + o.size / 2) continue;
+      o.hp = Math.min(o.max, o.hp + u.def.heal); o.heal = 1;
+    }
+    u.flare = 1; ring(u.x, u.y, HEAL, .9, u.size * .6, R);
+  }
+  // a golem or the primordial attacks: melee ones hit at once, ranged ones throw something (stepShots)
+  const SHOT = { golem: { kind: 'fireball', speed: 24, size: 1.1 }, fire: { kind: 'ember', speed: 30, size: 1.4 }, water: { kind: 'orb', speed: 28, size: 1.2 }, air: { kind: 'twister', speed: 13, size: 6 } };
+  const HALO = [[150, -240], [250, -110], [190, -200], [250, -60], [150, -230]];     // where Ember Crown's fireballs gather (bigunits.js)
+  function attackBig(u, e) {
+    const d = u.def, dir = Math.cos(u.face) < -.3 ? -1 : 1;
+    u.flare = 1;
+    if (d.range) {
+      const sh = u.big === 'golem' ? SHOT.golem : SHOT[u.el], f = u.size / (u.big === 'golem' ? 100 : 300);
+      let [ox, oy] = u.big === 'golem' ? [60, 0] : u.el === 'fire' ? HALO[u.hits % 5] : u.el === 'air' ? [330, 10]
+        : (() => { const a = T * 1.1 + (u.hits % 6) / 6 * TAU; return [Math.cos(a) * 255, -15 + Math.sin(a) * 225]; })();
+      const x = u.x + ox * f * dir, y = u.y + oy * f;
+      shots.push({ kind: sh.kind, x, y, tx: x, ty: y, e, dmg: u.atk, el: u.el, size: sh.size, speed: sh.speed * SPD / CFG.unitSpeed, age: 0 });
+      burst(x, y, FE.PAL[u.el].glow, 10, 2, 7);
+    } else {
+      if (u.big === 'prim') u.fistT[u.hits % 2 ? 1 : -1] = T;                        // the fist that threw this punch (bigunits.js)
+      damage(e, u.atk, u.el, u.x, u.y);
+      const q = surfacePoint(e, u.x, u.y);
+      ring(q.x, q.y, FE.PAL[u.el].glow, .4, .3, u.el === 'earth' ? 3.2 : 1.6);
+      burst(q.x, q.y, u.el === 'earth' ? '#c89a62' : '#ffffff', u.el === 'earth' ? 14 : 6, 2, 9);
+    }
+    u.hits++; u.hitT = T;
+  }
+  function stepShots(dt) {
+    for (let i = shots.length - 1; i >= 0; i--) {
+      const s = shots[i]; s.age += dt;
+      if (!s.e.dead) { const q = surfacePoint(s.e, s.x, s.y); s.tx = q.x; s.ty = q.y; }       // it follows its target
+      const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy), st = s.speed * dt;
+      if (d <= st + s.size * .3) {
+        if (!s.e.dead) damage(s.e, s.dmg, s.el, s.x, s.y);
+        const c = s.kind === 'twister' ? '#dff4fc' : FE.PAL[s.el].glow;
+        ring(s.tx, s.ty, '#ffffff', .25, .2, s.size * 1.2, true); ring(s.tx, s.ty, c, .6, .4, s.size * 2.6); burst(s.tx, s.ty, c, 22, 3, 13);
+        shots.splice(i, 1); continue;
+      }
+      s.x += dx / d * st; s.y += dy / d * st;
+      if (Math.random() < .7) parts.push({ x: s.x - dx / d * s.size * .5, y: s.y + rand(-.3, .3) * s.size, vx: -dx / d * 3 + rand(-1, 1), vy: rand(-1.5, 1.5), age: 0, life: rand(.2, .45), c: s.kind === 'twister' ? '#dff4fc' : FE.PAL[s.el].glow, r: rand(.12, .3) });
+    }
+  }
+  // golems and the primordial: each goes for the swarm's target, near enough to hit it (or, for the ranged ones, to throw at it)
+  function stepBig(dt, wall, solid, noFoes) {
+    for (const u of units) {
+      if (!u.big) continue;
+      const d = u.def, spd = SPD * u.speed, e = target && !target.dead ? target : null;
+      u.born = Math.min(1, u.age / .4); u.domeHit = Math.max(0, u.domeHit - dt * 3);
+      let wx = 0, wy = 0, inRange = false;
+      if (d.heal) {                                                                       // the Water Golem keeps a little behind the others
+        let n = 0, mx = 0, my = 0; for (const o of units) if (o !== u) { mx += o.x; my += o.y; n++; }
+        let gx = u.x, gy = u.y;
+        if (n) { gx = mx / n - 2.5; gy = my / n; }
+        else if (e) { const q = surfacePoint(e, u.x, u.y); if (q.d > 7) { gx = q.x; gy = q.y; } }        // alone: it walks up, but never fights
+        else if (noFoes) gx = u.x + 5;
+        const gd = Math.hypot(gx - u.x, gy - u.y);
+        if (gd > 1.2) { wx = (gx - u.x) / gd * spd; wy = (gy - u.y) / gd * spd; }
+        inRange = true; u.face = 0;
+      } else if (!e) { if (noFoes) wx = spd; u.face = 0; }
+      else {
+        const q = surfacePoint(e, u.x, u.y), gap = q.d - u.size / 2, reach = d.range || d.reach;
+        u.face = Math.atan2(q.y - u.y, q.x - u.x);
+        inRange = gap <= reach;
+        // each one has its own place (u.slot), so they do not pile up on the same spot: along a wall, or on a ring around a body
+        let gx, gy;
+        const stand = d.range ? Math.min(reach * .7, 8) : .3;
+        if (e.kind === 'wall') { const p = nearest(e, u.x, clamp(u.y + u.slot * u.size * .9, u.size, map.height - u.size)); gx = p.x - stand - u.size / 2; gy = p.y; }
+        else { const a = (e.baseA === undefined ? Math.atan2(swarm.y - e.y, swarm.x - e.x) : e.baseA) + u.slot * .6, hold = e.r + u.size / 2 + stand; gx = e.x + Math.cos(a) * hold; gy = e.y + Math.sin(a) * hold; }
+        const gd = Math.hypot(gx - u.x, gy - u.y);
+        if (gd > .5 && !(inRange && d.range)) {
+          const [ax, ay] = e.kind === 'wall' ? [gx, gy] : around(u, e, gx, gy), L = Math.hypot(ax - u.x, ay - u.y) || 1, sp = inRange ? Math.min(spd, CFG.settleSpeed + gd) : spd;
+          wx = (ax - u.x) / L * sp; wy = (ay - u.y) / L * sp;
+        }
+      }
+      u.busy = inRange && (!!e || !!d.heal);
+      u.cd -= dt;
+      if (u.cd <= 0) {
+        if (d.heal) { pulseHeal(u); u.cd += d.every; }
+        else if (inRange && e) { attackBig(u, e); u.cd += d.every; }
+        else u.cd = 0;
+      }
+      if (u.big === 'prim') { const q = u.busy ? 1 - clamp(u.cd / d.every, 0, 1) : .1; u.spin += dt * (2.8 + 26 * q * q); }
+      u.vx += (wx - u.vx) * Math.min(1, dt * 6); u.vy += (wy - u.vy) * Math.min(1, dt * 6);
+      u.x += u.vx * dt; u.y += u.vy * dt;
+    }
+    // bodies: big ones shove each other, small ones give way to them, and they keep out of enemies, walls and the map's edge
+    for (const u of units) {
+      if (!u.big) continue;
+      for (const o of units) {
+        if (o === u) continue;
+        const dx = o.x - u.x, dy = o.y - u.y, dd = Math.hypot(dx, dy) || .001, min = (u.size + o.size) / 2 * (o.big ? 1.2 : .95);
+        if (dd >= min) continue;
+        const k = (min - dd) / dd;
+        if (o.big) { o.x += dx * k * .5; o.y += dy * k * .5; u.x -= dx * k * .5; u.y -= dy * k * .5; } else { o.x += dx * k; o.y += dy * k; }
+      }
+      for (const e of solid) {
+        const dx = u.x - e.x, dy = u.y - e.y, dd = Math.hypot(dx, dy) || .001, min = e.r + u.size / 2 + .05;
+        if (dd < min) { u.x = e.x + dx / dd * min; u.y = e.y + dy / dd * min; }
+      }
+      if (wall) { const lim = wallX(wall, u.y) - u.size / 2 - .2; if (u.x > lim) { u.x = lim; if (u.vx > 0) u.vx = 0; } }
+      u.x = clamp(u.x, u.size / 2, map.width - u.size / 2); u.y = clamp(u.y, u.size / 2, map.height - u.size / 2);
+    }
+  }
+
   // the mage: a zigzag of lightning from its hat to a unit. It appears at once, hurts at once, and fades over a second.
   function zap(e, u) {
-    const sx = e.x, sy = e.y - e.r * .7 - e.r * 1.5, dx = u.x - sx, dy = u.y - sy, L = Math.hypot(dx, dy) || 1, n = Math.max(3, Math.round(L / 1.3)), nx = -dy / L, ny = dx / L;
+    const sx = e.x, sy = e.y - e.r * .7 - e.r * 1.5, block = domeBlock(sx, sy, u.x, u.y, e.t.atk), tx = block ? block.x : u.x, ty = block ? block.y : u.y;
+    const dx = tx - sx, dy = ty - sy, L = Math.hypot(dx, dy) || 1, n = Math.max(3, Math.round(L / 1.3)), nx = -dy / L, ny = dx / L;
     const pts = [[sx, sy]];
     for (let i = 1; i < n; i++) { const t = i / n, off = (i % 2 ? 1 : -1) * rand(.35, .9); pts.push([sx + dx * t + nx * off, sy + dy * t + ny * off]); }
-    pts.push([u.x, u.y]);
+    pts.push([tx, ty]);
     bolts.push({ pts, age: 0, life: 1 });
     e.cd = e.t.every; e.flash = Math.max(e.flash, .5);
-    burst(u.x, u.y, ZAP, 8, 2, 8);
-    hurt(u, e.t.atk);
+    burst(tx, ty, ZAP, 8, 2, 8);
+    if (!block) hurt(u, e.t.atk);
   }
 
   // the archer: an arrow is a small white line that flies perfectly straight from where it was loosed, aimed at where the target
@@ -349,9 +639,10 @@ FE.module(function (FE) {
   function stepArrows(dt) {
     for (let i = arrows.length - 1; i >= 0; i--) {
       const a = arrows[i], nx = a.x + a.vx * dt, ny = a.y + a.vy * dt, dx = nx - a.x, dy = ny - a.y, L2 = dx * dx + dy * dy || 1e-6;
+      if (domeBlock(a.x, a.y, nx, ny, a.dmg)) { arrows.splice(i, 1); continue; }      // the Air Golem's dome takes it
       let hit = null, ht = Infinity;
       for (const u of units) {
-        const t = clamp(((u.x - a.x) * dx + (u.y - a.y) * dy) / L2, 0, 1);
+        const t = clamp(((u.x - a.x) * dx + (u.y - a.y) * dy) / L2, 0, 1);       // (u.size: a golem is a bigger target)
         if (Math.hypot(u.x - (a.x + dx * t), u.y - (a.y + dy * t)) < u.size / 2 + .12 && t < ht) { ht = t; hit = u; }
       }
       if (hit) { burst(a.x + dx * ht, a.y + dy * ht, '#ffffff', 5, 1, 5); arrows.splice(i, 1); hurt(hit, a.dmg); continue; }
@@ -365,7 +656,7 @@ FE.module(function (FE) {
   // the cannon: a straight laser from its mouth to a unit. It appears at once, hurts at once, and fades over a second, and it
   // ends in an explosion of sparks. The mouth then dims (e.cool counts the dimming down) and the cannon starts charging again.
   function fireCannon(e, u) {
-    const m = mouthAt(e), hx = u.x, hy = u.y;
+    const m = mouthAt(e), block = domeBlock(m.x, m.y, u.x, u.y, e.t.atk), hx = block ? block.x : u.x, hy = block ? block.y : u.y;
     lasers.push({ x1: m.x, y1: m.y, x2: hx, y2: hy, age: 0, life: 1 });
     e.cd = e.t.every; e.cool = 1; e.flash = Math.max(e.flash, .6);
     burst(m.x, m.y, LASER, 8, 2, 6);                                      // a flash at the mouth
@@ -373,15 +664,16 @@ FE.module(function (FE) {
     ring(hx, hy, LASER, .55, .4, 3.6);
     burst(hx, hy, LASER, 26, 3, 13);
     burst(hx, hy, '#ffffff', 8, 2, 7);
-    hurt(u, e.t.atk);
+    if (!block) hurt(u, e.t.atk);
   }
 
   // a column of one kind of unit appears at once at the left edge
   function spawnWave(list) {
-    const n = list.length, H = map.height;
+    const n = list.length, H = map.height, gaps = list.map(u => Math.max(CFG.colSpacing, u.size * 1.15)), tot = gaps.reduce((a, b) => a + b, 0);
+    let at = H / 2 - tot / 2;
     list.forEach((u, k) => {
-      u.spawned = true; u.x = CFG.spawnX; u.y = H / 2 + (k - (n - 1) / 2) * CFG.colSpacing;
-      u.vx = CFG.unitSpeed; u.vy = 0; u.cd = rand(.2, 1); u.age = 0;
+      u.spawned = true; u.x = CFG.spawnX + (u.big ? u.size / 2 : 0); u.y = u.big ? at + gaps[k] / 2 : H / 2 + (k - (n - 1) / 2) * CFG.colSpacing; at += gaps[k];
+      u.vx = SPD * (u.speed || 1); u.vy = 0; if (!u.big) u.cd = rand(.2, 1); u.age = 0;
       units.push(u);
       ring(u.x, u.y, FE.PAL[u.el].glow, .35, .2, 1.5);
     });
@@ -492,7 +784,8 @@ FE.module(function (FE) {
     if (over) return;
     // healing buildings on the building map (buildings.js): every unit in the field mends this share of its health each second
     const regen = FE.combatRegen ? FE.combatRegen() : 0;
-    if (regen > 0) for (const u of units) if (!u.dead && u.hp < u.max) { u.hp = Math.min(u.max, u.hp + u.max * regen * dt); if (Math.random() < dt * 2) u.heal = Math.max(u.heal, .5); }
+    if (regen > 0) for (const u of units) if (!u.dead && u.hp < u.max) { u.hp = Math.min(u.max, u.hp + (u.big ? 20 : u.max) * regen * dt);   // (big ones: as if they had 20 health, or they could never fall)
+       if (Math.random() < dt * 2) u.heal = Math.max(u.heal, .5); }
 
     spawn(dt);
     const alive = enemies.filter(e => !e.dead);
@@ -503,15 +796,16 @@ FE.module(function (FE) {
 
     // separation grid
     const grid = new Map(), G = CFG.sepDist * 1.2;                    // (the grid cell is as wide as the biggest unit needs)
-    for (const u of units) { const k = Math.floor(u.x / G) * 4096 + Math.floor(u.y / G); (grid.get(k) || grid.set(k, []).get(k)).push(u); }
+    for (const u of units) { if (u.big) continue; const k = Math.floor(u.x / G) * 4096 + Math.floor(u.y / G); (grid.get(k) || grid.set(k, []).get(k)).push(u); }
 
     for (const u of units) {
+      if (u.big) continue;                                            // golems and the primordial: stepBig
       let wx = 0, wy = 0, inRange = false;
-      if (!target) { if (noFoes) wx = CFG.unitSpeed; }                // nothing left to fight: on a map with no enemies (only walls, or nothing) units head for the right wall; on any other map they stop
+      if (!target) { if (noFoes) wx = SPD; }                // nothing left to fight: on a map with no enemies (only walls, or nothing) units head for the right wall; on any other map they stop
       else {
         if (target.kind === 'wall') {
           const p = nearest(target, u.x, u.y), d = p.d;
-          if (d > CFG.approach) { wx = (p.x - u.x) / d * CFG.unitSpeed; wy = (p.y - u.y) / d * CFG.unitSpeed; }
+          if (d > CFG.approach) { wx = (p.x - u.x) / d * SPD; wy = (p.y - u.y) / d * SPD; }
           inRange = d <= CFG.range;
         } else {
           // spread out around the enemy: every unit has its own place on a ring around it, and goes round the body to get there
@@ -521,7 +815,7 @@ FE.module(function (FE) {
           const gx = e.x + Math.cos(a) * hold, gy = e.y + Math.sin(a) * hold, gd = Math.hypot(gx - u.x, gy - u.y);
           if (gd > .6) {
             const [ax, ay] = around(u, e, gx, gy), L = Math.hypot(ax - u.x, ay - u.y) || 1;
-            const sp = inRange ? Math.min(CFG.unitSpeed, CFG.settleSpeed + gd * 1.5) : CFG.unitSpeed;   // already in range: only creep
+            const sp = inRange ? Math.min(SPD, CFG.settleSpeed + gd * 1.5) : SPD;   // already in range: only creep
             wx = (ax - u.x) / L * sp; wy = (ay - u.y) / L * sp;
           }
         }
@@ -539,6 +833,7 @@ FE.module(function (FE) {
     }
     // push overlapping units apart, keep them in the map, on their side of the wall, and out of the enemies' bodies
     for (const u of units) {
+      if (u.big) continue;
       const gx = Math.floor(u.x / G), gy = Math.floor(u.y / G);
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
         const cell = grid.get((gx + a) * 4096 + gy + b); if (!cell) continue;
@@ -559,12 +854,15 @@ FE.module(function (FE) {
       u.x = clamp(u.x, .5, map.width - .5); u.y = clamp(u.y, .5, map.height - .5);
     }
 
+    stepBig(dt, wall, solid, noFoes);
+    stepShots(dt);
     enemiesAct(dt, alive, wall);
     stepArrows(dt);
     for (const e of enemies) if (e.kind === 'cannon') { e.wheel += Math.atan2(Math.sin(e.face - e.lastFace), Math.cos(e.face - e.lastFace)); e.lastFace = e.face; }
 
     if (!enemies.some(e => !e.dead)) { endT += dt; if (endT > 1.3) finish(true); }
     else if (!roster.length) { endT += dt; if (endT > .9) finish(false); }
+    else if (!roster.some(u => !u.def || !u.def.heal)) { endT += dt; if (endT > 1.5) finish(false); }   // only the Water Golem is left: it cannot fight
   }
 
   // ---------------------------------------------------------------- drawing
@@ -768,7 +1066,9 @@ FE.module(function (FE) {
 
   function draw() {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
+    const slide = tripOffset();
+    if (slide > cw * 1.2) return;                                         // the travel intro: the battlefield is still far away
+    ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * (ox + slide), dpr * oy);
     const px = 1 / sc;
     ctx.strokeStyle = 'rgba(190,205,255,.1)'; ctx.lineWidth = px; ctx.strokeRect(0, 0, map.width, map.height);
 
@@ -778,6 +1078,7 @@ FE.module(function (FE) {
     // when the unit hits something (or heals someone), so you can see who is doing damage.
     ctx.globalCompositeOperation = 'lighter';
     for (const u of units) {
+      if (u.big) continue;
       const glFull = Math.max(u.size * 2.6, 24 * px), f = u.flare, gl = glFull * (.78 + .22 * f), born = Math.min(1, u.age / .25);
       ctx.globalAlpha = (.2 + .55 * f) * born;
       ctx.drawImage(sprite(u.el), u.x - gl, u.y - gl, gl * 2, gl * 2);
@@ -785,6 +1086,7 @@ FE.module(function (FE) {
     }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     for (const u of units) {
+      if (u.big) continue;
       const s = u.size, p = FE.PAL[u.el], k = Math.min(1, u.age / .2), q = s * k;
       ctx.fillStyle = p.glow; ctx.fillRect(u.x - q / 2, u.y - q / 2, q, q);
       const h = u.heal, cs = q / 2 * (1 + .45 * h);                       // a healed unit's core flashes light blue (and swells a little)
@@ -792,6 +1094,18 @@ FE.module(function (FE) {
       if (u.hit > 0) { ctx.fillStyle = `rgba(255,255,255,${.85 * u.hit})`; ctx.fillRect(u.x - q / 2, u.y - q / 2, q, q); }
       if (u.id === selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * px; ctx.strokeRect(u.x - s * .85, u.y - s * .85, s * 1.7, s * 1.7); }
       if (u.hp < u.max) { ctx.fillStyle = p.glow; ctx.fillRect(u.x - s / 2, u.y + s * .7, s * u.hp / u.max, 2 * px); }
+    }
+    // golems and the primordial (bigunits.js), then what they throw. They are too tanky for pips: their health is a number.
+    for (const u of units) if (u.big) FE.BIG.draw(ctx, u, dpr * sc, T);
+    for (const s of shots) FE.BIG.shot(ctx, s, dpr * sc, T);
+    ctx.textAlign = 'center';
+    for (const u of units) {
+      if (!u.big) continue;
+      const top = u.y - u.size * (u.big === 'prim' ? .95 : .78);
+      ctx.font = `${15 * px}px "Times New Roman", serif`; ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillText(FE.fmt(Math.ceil(u.hp)), u.x + px, top + px);
+      ctx.fillStyle = u.hp < u.max * .3 ? '#ffb0a0' : '#f2f5ff'; ctx.fillText(FE.fmt(Math.ceil(u.hp)), u.x, top);
+      if (u.shieldMax) { ctx.font = `${12 * px}px "Times New Roman", serif`; ctx.fillStyle = u.shield > 0 ? 'rgba(223,244,252,.9)' : 'rgba(223,244,252,.35)'; ctx.fillText(u.shield > 0 ? `shield ${Math.ceil(u.shield)}` : 'shield down', u.x, top - 16 * px); }
+      if (u.id === selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * px; ctx.strokeRect(u.x - u.size * .7, u.y - u.size * .7, u.size * 1.4, u.size * 1.4); }
     }
 
     ctx.globalCompositeOperation = 'lighter';
@@ -837,16 +1151,16 @@ FE.module(function (FE) {
   };
   function drawTags() {
     const groups = {}, singles = [];
-    for (const u of roster) { if (u.hp >= u.max) (groups[u.el] = groups[u.el] || []).push(u); else singles.push(u); }
+    for (const u of roster) { if (u.hp >= u.max && !u.big) (groups[u.el] = groups[u.el] || []).push(u); else singles.push(u); }
     const list = singles.map(u => ({ pct: u.hp / u.max, max: u.max, name: u.name, u, us: [u] }));
     for (const el in groups) { const g = groups[el]; list.push({ pct: 1, max: g[0].max, name: g[0].name, el, g, us: g }); }
     list.sort((a, b) => a.pct - b.pct || b.max - a.max || a.name.localeCompare(b.name));
-    const sig = list.map(t => t.u ? `u${t.u.id}:${t.u.hp}:${t.u.id === selected}` : `c${t.el}:${t.g.length}:${t.g.some(u => u.id === selected)}`).join('|');
+    const sig = list.map(t => t.u ? `u${t.u.id}:${Math.ceil(t.u.hp)}:${Math.ceil(t.u.shield || 0)}:${t.u.id === selected}` : `c${t.el}:${t.g.length}:${t.g.some(u => u.id === selected)}`).join('|');
     const box = $('c-tags');
     if (sig !== tagSig) {
       tagSig = sig;
       box.innerHTML = list.map(t => t.u
-        ? `<button class="ctag${t.u.id === selected ? ' sel' : ''}" data-el="${t.u.el}" data-uid="${t.u.id}" type="button">${t.name}<i>${t.u.hp}/${t.u.max}</i>${hpBar(t.u.hp, t.u.max)}</button>`
+        ? `<button class="ctag${t.u.id === selected ? ' sel' : ''}${t.u.big ? ' big' : ''}" data-el="${t.u.el}" data-uid="${t.u.id}" type="button">${t.name}<i>${FE.fmt(Math.ceil(t.u.hp))}/${FE.fmt(t.u.max)}${t.u.shieldMax ? ` · shield ${Math.ceil(t.u.shield)}` : ''}</i>${hpBar(t.u.hp, t.u.max)}</button>`
         : `<button class="ctag${t.g.some(u => u.id === selected) ? ' sel' : ''}" data-el="${t.el}" data-clump="${t.el}" type="button">${t.name}<i>&times;${t.g.length}</i>${hpBar(t.max, t.max)}</button>`).join('');
     }
     const kids = box.children;                                    // the glow when healed (the order matches the list: the signature says so)
@@ -866,6 +1180,7 @@ FE.module(function (FE) {
       const total = raw * CFG.speeds[speedIdx] * CFG.timeScale, n = Math.max(1, Math.ceil(total / .03));
       for (let i = 0; i < n; i++) step(total / n);
     }
+    if (trip) { stepTrip(raw); if (trip) drawTrip(); }
     draw(); drawTags();
   }
 
@@ -879,7 +1194,17 @@ FE.module(function (FE) {
 
   FE.buildCombat = function () {
     cv = $('c-cv'); ctx = cv.getContext('2d');
-    new ResizeObserver(fit).observe($('c-field'));
+    const tr = document.createElement('div'); tr.className = 'trip'; tr.id = 'trip'; tr.hidden = true;
+    tr.innerHTML = '<canvas id="trip-cv" aria-hidden="true"></canvas><div class="trip-letter" id="trip-letter" aria-live="polite"></div><button class="trip-btn" id="trip-cont" type="button">Click to Continue</button>';
+    $('c-field').appendChild(tr);
+    tripCv = $('trip-cv'); tripCtx = tripCv.getContext('2d');
+    tr.addEventListener('click', e => { if (trip) { e.stopPropagation(); tripContinue(); } });
+    addEventListener('keydown', e => {
+      if (!trip || trip.phase !== 'travel' || FE.view !== 3 || !C.active || modal) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); tripContinue(); }
+      else if (e.key === 'Escape') { e.preventDefault(); tripSkip(); }
+    }, true);
+    new ResizeObserver(() => { fit(); tripFit(); }).observe($('c-field'));
     cv.addEventListener('pointerdown', e => { if (C.active && !over) pick(e); });
     $('c-start').addEventListener('click', startBattle);
     $('c-retreat').addEventListener('click', askRetreat);
@@ -889,7 +1214,7 @@ FE.module(function (FE) {
       const b = e.target.closest('.ctag'); if (!b) return;
       if (b.dataset.uid) { const id = +b.dataset.uid; selected = selected === id ? null : id; }
       else {
-        const g = roster.filter(u => u.el === b.dataset.clump && u.hp >= u.max), cur = g.find(u => u.id === selected);
+        const g = roster.filter(u => !u.big && u.el === b.dataset.clump && u.hp >= u.max), cur = g.find(u => u.id === selected);
         selected = cur ? null : (g.find(u => u.spawned) || g[0] || {}).id || null;
       }
       drawTags();

@@ -104,7 +104,7 @@ FE.module(function (FE) {
   };
   FE.MAX_ORBITERS = 6;
 
-  // ---- layer 2: tier 1 units (Army tab) and echo skills (Echoes tab) ----
+  // ---- layer 2: tier 1 units (Army tab), tier 2 golems, tier 3 primordials, and echo skills (Echoes tab) ----
   // per: units one crystal of that element makes. hp / atk: health and damage. Every unit attacks UNIT_APS times a second.
   // dust: echoes a unit grants when it dies (or is abandoned with a retreat). blurb: the short line under the unit's stats.
   // Water does not attack while an ally nearby is hurt: it heals that ally instead (see FE.COMBAT.heal*).
@@ -117,7 +117,37 @@ FE.module(function (FE) {
     { id: 'earth', name: 'Speck of Earth', size: 1.5, per: 1, hp: 5, atk: 1, dust: 1, blurb: '*Tanky* and reliable. Enemies target them first, since they\u2019re the biggest.' },
     { id: 'fire',  name: 'Speck of Fire',  per: 1, hp: 1, atk: 5, dust: 1, blurb: '*Powerful* but fragile, and works best behind other units.' }
   ];
-  FE.POWER_MULT = 2;                  // the Powerful Units skill multiplies every unit's health and damage by this
+
+  // ---- tier 2: golems. Each one is bound to a golem core (the reward for The Golem, and the Golem Slot skill gives another).
+  // Forging a golem puts it in a core; recycling it frees the core again, at any time. A golem that falls in battle is not lost:
+  // it leaves `dust` echoes and comes back after `respawn` seconds (the timer stays with its core). Each type is opened by its
+  // skill. every = seconds between attacks, taken from the length of its animation. Sizes are in combat map units.
+  FE.GOLEM = { size: 2.6, respawn: 300, dust: 20, speed: .8 };    // speed: a share of a tier 1 unit's speed
+  FE.GOLEMS = [
+    { id: 'earth', name: 'Earth Golem', hp: 200, atk: 20, every: 2.6, reach: 1.4, move: 'Charge and Slam',
+      blurb: '*Slams* the enemy with both fists. A wall of stone that the enemy hits first.' },
+    { id: 'fire',  name: 'Fire Golem',  hp: 50,  atk: 50, every: 3,   range: 16, move: 'Fireball',
+      blurb: 'No arms. Its core swells and throws a *fireball* from far back.' },
+    { id: 'water', name: 'Water Golem', hp: 150, atk: 0,  every: 3,   heal: 10, healR: 9, move: 'Healing Ripple',
+      blurb: 'Does no damage. A ripple *heals 10* to every unit near it.' },
+    { id: 'air',   name: 'Air Golem',   hp: 100, atk: 10, every: .39, reach: 1.4, shield: 200, move: 'Dome Shell',
+      blurb: 'A *dome* that stops arrows and lasers (200 health) while its fists jab fast.' }
+  ];
+  // ---- tier 3: primordials. You only ever have one. Each type is opened by its skill once Awaken the Primordial is beaten.
+  // Awakening is free; you can release it and awaken another type, but the respawn timer stays (state.prim).
+  // every = seconds between attacks, from the animation: Crag Brawler jabs four times in 2.4 s, Ember Crown throws five fireballs
+  // in 3.6 s, Twister charges for 4.2 s, Orb Salvo fires six orbs in 3.8 s.
+  FE.PRIM = { size: 5.2, respawn: 900, dust: 1000, speed: .7 };
+  FE.PRIMS = [
+    { id: 'earth', name: 'Crag Brawler', hp: 10000, atk: 200,  every: .6,  reach: 1.6, move: 'alternating jabs',
+      blurb: 'Brown craggy outgrowths. It stands at the enemy and throws *one-two jabs* of 200.' },
+    { id: 'fire',  name: 'Ember Crown',  hp: 2000,  atk: 400,  every: .72, range: 22, move: 'fireballs from its halo',
+      blurb: 'A living sun with a spinning corona. It flings *fireballs* of 400 from its halo.' },
+    { id: 'air',   name: 'Twister',      hp: 4000,  atk: 1000, every: 4.2, range: 24, speedAura: 1.2, move: 'a tornado',
+      blurb: 'Winds whip up as it charges, then a *tornado* of 1000 crosses the field. All units move 20% faster.' },
+    { id: 'water', name: 'Orb Salvo',    hp: 5000,  atk: 200,  every: .633, range: 20, hpAura: 2, move: 'water orbs',
+      blurb: 'A rippling liquid shell with trailing tendrils. It fires *orbs* of 200. All units have double health.' }
+  ];
   const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   // "Swarm your enemies. One crystal makes *three* specks of air, instead of one." (only said of a unit that makes more than one)
   FE.unitBlurb = u => u.per > 1 ? `${u.blurb} One crystal makes *${NUM[u.per] || u.per}* specks of ${u.id}, instead of one.` : u.blurb;
@@ -142,7 +172,7 @@ FE.module(function (FE) {
     colGap: .4,           // seconds between one column of units appearing and the next
     colSpacing: 1.05,     // map units between the units of a column
     healRange: 9,         // a water speck can heal a hurt ally this close
-    healAmount: 2,        // hit points a water orb restores (it never heals past full health, and Powerful Units does not change it)
+    healAmount: 2,        // hit points a water orb restores (it never heals past full health)
     orbSpeed: 26,         // map units per second
     speeds: [1, 2, 4]     // the speed button cycles through these
   };
@@ -173,7 +203,7 @@ FE.module(function (FE) {
   // A map is a list of enemies. Everything is placed from the middle of the map's height. For walls, at = where the wall stands
   // as a fraction of the map width (the wall is a thin curve that bends back toward your units by bow map units at its ends).
   // Everything else: x = a fraction of the width, dx / dy = a nudge in map units (dy is measured from the middle of the height).
-  // title = the heading of the victory panel. A wall may also have: thick (how many times thicker than a normal wall it is drawn), curve: 'right' (its ends bend away from your units instead of toward them), flag (a small flag by its top end), runes (a row of runic glyphs carved along it) and labelGap (map units the hit point number is moved toward your units, so a thick wall does not cover it; 0 = centred on the wall). reward = true shows the <insert reward here> placeholder on the victory panel (no map gives a real reward yet). A map with no enemies is won as soon as the fight starts: your units just walk toward the right wall.
+  // title = the heading of the victory panel. A wall may also have: thick (how many times thicker than a normal wall it is drawn), curve: 'right' (its ends bend away from your units instead of toward them), flag (a small flag by its top end), runes (a row of runic glyphs carved along it) and labelGap (map units the hit point number is moved toward your units, so a thick wall does not cover it; 0 = centred on the wall). reward = true gives the map a reward line on the victory panel; gives = what the first clear gives ('core': a golem core, 'primordials': opens the primordial skills). A map with no enemies is won as soon as the fight starts: your units just walk toward the right wall.
   // What you destroy stays destroyed until the whole map is cleared (see state.mapProg): walls keep their damage, anything
   // that died stays dead, and enemies that are still alive come back at full health.
   // Three sizes: the small maps (60 x 33.6, as Outpost), Settlement size (72 x 40.32, 20% bigger) and the big maps (86.4 x 48.384, another 20% bigger).
@@ -181,16 +211,20 @@ FE.module(function (FE) {
   // the wall of the Settlement-style maps: a thick wall that curves away from your units, with a flag
   const bigWall = (hp, thick, extra) => Object.assign({ type: 'wall', at: .78, hp, thick, curve: 'right', flag: true, labelGap: +(.5 + thick * .4).toFixed(1) }, extra);
   FE.MAPS = [
+    // intro: the text of the travel intro (combat.js). [text] or [text, title]: the title is set in bold after the text.
     { id: 'breach', name: 'Breach the Surface', title: 'Surface Breached', width: 50, height: 28, bow: 2.6,
+      intro: ['The world is a shattered wreck, and the invaders are content to wait as it slowly dies. In their hubris, they have forgotten their ancient enemies, and allowed the Great Barrier to wither away. The elements shall gather again.', 'Breach the Surface'],
       enemies: [{ type: 'wall', at: 1 / 3, hp: 5 }, { type: 'wall', at: 2 / 3, hp: 10 }],
       reward: true },
     { id: 'reclaim1', name: 'The Surface 1/3', title: 'Ground Reclaimed', width: 60, height: 33.6, bow: 3.1,
+      intro: ['Small sentry posts dot the land. The invaders sleep behind their defenses, manning the walls out of habit instead of purpose. A single crystal won\u2019t be enough to win, but their defenses will be weakened for next time the elements venture forth.'],
       enemies: [
         { type: 'wall', at: .2, hp: 10 },
         { type: 'sleeper', x: .42, dy: -5 }, { type: 'sleeper', x: .42, dy: 5 },      // a colon  :
         { type: 'brute', x: .7, dy: 0 }
       ], placeholder: true, reward: true },
     { id: 'reclaim2', name: 'The Surface 2/3', title: 'Ground Reclaimed', width: 60, height: 33.6, bow: 3.1,
+      intro: ['Closer to the Outpost, their defenses grow stronger, but remain weak. Small groups could wear away their defenses, but a larger force could simply crush them all.'],
       enemies: [
         { type: 'wall', at: .16, hp: 40 },
         { type: 'mage', x: .25, dy: 0 },
@@ -199,10 +233,12 @@ FE.module(function (FE) {
         { type: 'stick', x: .6, dx: 3, dy: -2 }, { type: 'stick', x: .6, dx: 3, dy: 2 }
       ], placeholder: true, reward: true },
     { id: 'reclaim3', name: 'The Surface 3/3', title: 'Ground Reclaimed', width: 60, height: 33.6, bow: 3.1,
+      intro: ['An invader Giant, slow but hardy, strong enough to break apart any unit except Earth with a single strike from its club. Air and Fire units could overwhelm it quickly, while Earth and Water together could outlast its hits.'],
       enemies: [{ type: 'giant', x: .5, dy: 0 }], placeholder: true, reward: true },
     // The first three quarters are empty. There stands a wall about two and a half times as thick as the others (thick) with 250
     // health, and behind it two cannons, one above the other.
     { id: 'outpost', name: 'Outpost', title: 'Outpost Taken', width: 60, height: 33.6, bow: 3.1,
+      intro: ['The invaders possess alien technology, fielding slow but powerful cannons to protect the Outpost. Once the Outpost is destroyed, Structures can be stabilized to Tier 4.'],
       enemies: [
         { type: 'wall', at: .75, hp: 250, thick: 2.5, curve: 'right', flag: true, labelGap: 1.4 },
         { type: 'cannon', x: .92, dy: -7 }, { type: 'cannon', x: .92, dy: 7 }
@@ -214,7 +250,7 @@ FE.module(function (FE) {
     Object.assign({ id: 'shatteredmountains', name: 'Shattered Mountains', title: 'Shattered Mountains Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
     Object.assign({ id: 'extinctcaldera', name: 'Extinct Caldera', title: 'Extinct Caldera Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
     // Settlement size, with one huge golem (twice the giant's size) near the middle
-    Object.assign({ id: 'golem', name: 'The Golem', title: 'Golem Felled', enemies: [{ type: 'golem', x: .5, dy: 0 }], placeholder: true, reward: true }, MID),
+    Object.assign({ id: 'golem', name: 'The Golem', title: 'Golem Felled', enemies: [{ type: 'golem', x: .5, dy: 0 }], placeholder: true, reward: true, gives: 'core' }, MID),
 
     // 20% bigger than Outpost. Same layout as Outpost, but the wall is a bit further forward, thicker again and has 1000 health.
     // Behind it: five archers in a column and two cannons further back.
@@ -240,16 +276,26 @@ FE.module(function (FE) {
     Object.assign({ id: 'mountainpass', name: 'The Mountain Pass', title: 'Mountain Pass Taken', enemies: [bigWall(5000, 4.5)], placeholder: true, reward: true }, BIG),
     Object.assign({ id: 'temple', name: 'The Temple', title: 'Temple Taken', enemies: [bigWall(10000, 5.5, { runes: true })], placeholder: true, reward: true }, BIG),
     Object.assign({ id: 'wrath', name: 'Wrath of the Dread Gods', title: 'Dread Gods Defied', enemies: [], placeholder: true, reward: true }, BIG),
-    Object.assign({ id: 'primordial', name: 'Awaken the Primordial', title: 'Primordial Slain', enemies: [{ type: 'primordial', x: .5, dy: 0 }], placeholder: true, reward: true }, BIG),
+    Object.assign({ id: 'primordial', name: 'Awaken the Primordial', title: 'Primordial Slain', enemies: [{ type: 'primordial', x: .5, dy: 0 }], placeholder: true, reward: true, gives: 'primordials' }, BIG),
     Object.assign({ id: 'bastion', name: 'The Last Bastion', title: 'Last Bastion Fallen', enemies: [bigWall(50000, 6.5)], placeholder: true, reward: true }, BIG)
   ];
-  // x, y in a 100 x 100 box; req = the skill that must be bought first
-  FE.SKILLS = [
-    { id: 'prod', name: '2x All Production',         cost: 1,  req: null,    x: 50, y: 86, desc: 'all production x2' },
-    { id: 'dbl',  name: 'Double Crystal Generation', cost: 3,  req: 'prod',  x: 26, y: 50, desc: 'every star drops double crystals' },
-    { id: 'power', name: 'Powerful Units',          cost: 5,  req: 'prod',  x: 74, y: 50, desc: 'doubles unit health and damage' },
-    { id: 'asc',  name: 'Unit Ascension',            cost: 10, req: 'power', x: 74, y: 14, desc: 'not in the beta yet', soon: true }   // soon: shown, but it cannot be bought
+  // The Echoes skill tree, in three layers (bottom to top). x, y in a 100 x 100 box. req = the skill that must be bought first;
+  // reqAny = any one of these. golem / prim = the unit type the skill opens. A layer with `need` stays locked (and so does every
+  // layer above it) until that map is cleared: golems wait for The Golem, primordials for Awaken the Primordial.
+  FE.SKILL_LAYERS = [
+    { n: 1, name: 'Echoes', y0: 80, y1: 100 },
+    { n: 2, name: 'Golems', y0: 34, y1: 80, need: 'golem' },
+    { n: 3, name: 'Primordials', y0: 0, y1: 34, need: 'primordial' }
   ];
+  const GOLEM_X = { earth: 14, fire: 38, water: 62, air: 86 };
+  FE.SKILLS = [
+    { id: 'prod', name: '2x All Production',         cost: 1,  req: null,   layer: 1, x: 58, y: 91, desc: 'all production x2' },
+    { id: 'dbl',  name: 'Double Crystal Generation', cost: 3,  req: 'prod', layer: 1, x: 18, y: 91, desc: 'every vessel drops double crystals' }
+  ].concat(FE.GOLEMS.map(g => ({ id: 'g-' + g.id, name: g.name, cost: 100, req: 'prod', layer: 2, x: GOLEM_X[g.id], y: 66, golem: g.id,
+    desc: `${g.hp} health · ${g.heal ? `heals ${g.heal}` : `${g.atk} damage`}${g.shield ? ` · ${g.shield} shield` : ''}` })))
+    .concat([{ id: 'gslot', name: 'Golem Slot', cost: 200, reqAny: FE.GOLEMS.map(g => 'g-' + g.id), layer: 2, x: 50, y: 44, desc: '+1 golem core' }])
+    .concat(FE.PRIMS.map(p => ({ id: 'p-' + p.id, name: p.name, cost: 1000, req: 'gslot', layer: 3, x: GOLEM_X[p.id], y: 16, prim: p.id,
+      desc: { earth: 'Earth. A craggy giant that jabs', fire: 'Fire. A living sun that throws fire', air: 'Air. A storm; all units 20% faster', water: 'Water. Orbs; all units double health' }[p.id] })));
 
   FE.ICONS = {
     air:   '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
