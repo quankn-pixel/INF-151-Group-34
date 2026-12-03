@@ -8,23 +8,20 @@ Or open `index.html` in a browser. No build step and no server needed.
 
 ## How to play
 
-1. **Layer 1, the cave.** (Its title shows the element and vessel you are on, like "Earth - Mound".) You start with one element. The vessel (fire, pool, vent or stones) makes it by itself. Click
+1. **Layer 1, the cave.** You start with one element. The vessel (fire, pool, vent or stones) makes it by itself. Click
    it (or hold the mouse or the space bar) to build *momentum*: momentum multiplies production and drains when you stop.
    Buy builds; eight of one build fuse into a stronger one. The refiner turns your element into gems, and the catalyst
    turns gems back into much more of it. Grow the vessel, then extinguish it for crystals. Each element plays a little
    differently (hover a store to read how). Once the surface is won, the cave becomes the dark forest.
 2. **Layer 2, the army.** Crystals become units. Press Venture Forth to send them into battle.
-   - **Left of layer 1: the building map** (the left arrow, or the Buildings button on layer 1, left side). Essence from your elemental nexus buys buildings. Drag
+   - **Left: the building map** (the left arrow, or the button). Essence from your elemental nexus buys buildings. Drag
      them from the inventory onto the map. A nexus of another element opens that element on layer 1. The Quest Shrine
      opens quests and the Trial Grove opens mini-games. Totems, spawning wells, healing springs and war banners do the
      rest. Buildings of two elements placed side by side make a synergy.
-   - **Right of layer 1: the restoration** (the glowing planet in the top right of layer 1, or the right arrow). The bar fills slowly as each element
+   - **Right: the restoration** (the glowing planet, or the right arrow). The bar fills slowly as each element
      progresses, at most 20% per element. The last 20% opens when the war is won. The planet comes alive with the
      elements. The zoom bar shows the dead star behind it.
-3. **Combat.** Units fight on their own. The maps are Breach the Surface, The Surface 1/3 to 3/3, Outpost, then placeholder maps (Dead Winds, Desolate Seas, Shattered Mountains,
-   Extinct Caldera, The Golem, Settlement, The Shoreline, The Army, The City, The Mountain Pass, The Temple, Wrath of the Dread Gods,
-   Awaken the Primordial and The Last Bastion). On a map with nothing to fight, your units simply walk to the right wall. Every victory
-   panel shows `<insert reward here>` for now.
+3. **Combat.** Units fight on their own. The maps are Breach the Surface, The Surface 1/3 to 3/3, Outpost and Settlement.
    Units that die are lost, but they leave echoes for the skill tree.
 4. **The star core.** Clear every map and choose: invade the galaxy, or resurrect your star. On the star path, layer 1
    becomes a star (same rules, new look and names). Invaders come in 10 danger tiers that follow the restoration bar.

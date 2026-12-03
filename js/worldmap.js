@@ -4,7 +4,7 @@
  *   the middle    four pieces, one per element: the forest under the ground (layer 1). A piece lights up as that element's
  *                 vessel grows (the largest tier it has ever reached), and gets a gem once a crystal has come out of it.
  *   the ring      one piece per battlefield (FE.MAPS), clockwise from the top: the surface. A piece is restored when its map is cleared.
- *   the centre    the star core, found when the last map is cleared.
+ *   the centre    the heart of the world, freed when the Primordial falls.
  * A piece that is not restored is dark, cracked and has drifted out of place. When it is restored it slides back and lights up.
  * Gold marks the next battle. The white ring is where you are now. The thin arc round the edge is the share of the world restored.
  *
@@ -48,16 +48,15 @@ FE.module(function (FE) {
       out.push({ id: 'map-' + m.id, kind: 'map', map: m, idx: i, a0: a0 + gap, a1: a0 + TAU / n - gap, r0: .62, r1: .95, lvl: s.cleared[m.id] ? 1 : 0, on: !!s.cleared[m.id], next: i === next, seed: 10 + i });
     });
     const c = s.core || {};
-    out.push({ id: 'core', kind: 'core', r0: 0, r1: .12, lvl: c.got ? 1 : 0, on: !!c.got, ended: !!c.ended, seed: 40 });
+    out.push({ id: 'core', kind: 'core', r0: 0, r1: .12, lvl: c.ended ? 1 : 0, on: !!c.ended, ended: !!c.ended, seed: 40 });
     return out;
   }
-  // the share of the world restored: every vessel tier, the first crystal of every element, every map, the core and the ending
+  // the share of the world restored: every vessel tier, the first crystal of every element, every map (the last is the Primordial)
   function progress() {
     const s = FE.state, w = Wd(), c = s.core || {};
     let done = 0, all = 0;
     IDS.forEach(k => { done += w.best[k] + (w.gem[k] ? 1 : 0); all += MAXT + 1; });
     FE.MAPS.forEach(m => { done += s.cleared[m.id] ? 1 : 0; all++; });
-    done += (c.got ? 1 : 0) + (c.ended ? 1 : 0); all += 2;
     return done / all;
   }
   const pct = () => Math.round(progress() * 100);
@@ -175,14 +174,14 @@ FE.module(function (FE) {
     }
     if (p.kind === 'map') {
       const walls = p.map.enemies.filter(x => x.type === 'wall').length, foes = p.map.enemies.length - walls;
-      const what = [walls ? `${walls} wall${walls === 1 ? '' : 's'}` : '', foes ? `${foes} ${foes === 1 ? 'enemy' : 'enemies'}` : ''].filter(Boolean).join(' and ') || 'nothing';
+      const what = [walls ? `${walls} wall${walls === 1 ? '' : 's'}` : '', foes ? `${foes} ${foes === 1 ? 'enemy' : 'enemies'}` : ''].filter(Boolean).join(' and ');
       return { name: p.map.name, state: p.on ? 'restored' : p.next ? 'next battle' : 'broken',
         text: p.on ? 'You took this ground back.' : `The surface, piece ${p.idx + 1} of ${FE.MAPS.length}. It holds ${what}.`,
         todo: p.on ? '' : p.next ? 'Press Venture Forth on layer 2 to fight here.' : s.layer2 ? 'Clear the battles before it first.' : 'Get a crystal to open layer 2, the army.' };
     }
-    return { name: 'The star core', state: p.ended ? 'the story is told' : p.on ? 'found' : 'lost',
-      text: p.on ? 'The heart of the world is in your hands.' : 'The heart of the world. It was lost when the world broke.',
-      todo: p.on ? '' : 'Clear every battle on the surface to find it.' };
+    return { name: 'The heart of the world', state: p.on ? 'freed' : 'held by the Primordial',
+      text: p.on ? 'The Primordial is gone. The heart of the world beats again.' : 'The ancient Primordial holds the heart of the world, deep under the dead planet.',
+      todo: p.on ? '' : 'Clear every battle, then defeat the Primordial.' };
   }
   const cls = p => p.on ? 't-good' : p.next ? 't-gold' : 't-dim';
   const tipHtml = p => { const a = about(p); return `<b>${a.name}</b><span class="${cls(p)}">${a.state}</span><br>${a.text}${a.todo ? `<br><span class="t-dim">${a.todo}</span>` : ''}`; };
@@ -230,7 +229,7 @@ FE.module(function (FE) {
         const lst = FE.h('div', 'wm-list',
           `<h4>The surface</h4>${ps.filter(p => p.kind === 'map').map(rowHtml).join('')}`
           + `<h4>The forest below</h4>${ps.filter(p => p.kind === 'el').map(rowHtml).join('')}`
-          + `<h4>The heart</h4>${ps.filter(p => p.kind === 'core').map(rowHtml).join('')}`);
+          + `<h4>The heart of the world</h4>${ps.filter(p => p.kind === 'core').map(rowHtml).join('')}`);
         wrap.appendChild(lst);
         box.appendChild(wrap);
         box.appendChild(FE.h('p', 'dim wm-key', '<i class="k-here"></i> you are here &nbsp; <i class="k-next"></i> next battle &nbsp; <i class="k-on"></i> restored &nbsp; <i class="k-off"></i> broken'));

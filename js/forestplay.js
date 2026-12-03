@@ -1,8 +1,7 @@
 /* forestplay.js - quests and mini-games for layer 1. Load after forest.js.
  *
- * They are opened by buildings on layer 2 (buildings.js): a placed shrine opens the quests, a placed trial grove opens the
+ * They are opened from the building map (buildings.js, to the left of the forest): the quests come with the map, and each mini-game needs the trial ground of its element (one per element) placed on it, which opens the
  * mini-games. Their buttons stay on layer 1, under the goal line, because what they give is for layer 1.
- * On the "own star" path the names change with the look of the layer (STARNAME); the rules stay the same.
  *
  * Quests: risky tasks with a reward shown up front, and a punishment if you fail.
  * Mini-games: four games that fill the whole screen (firefly catch, stoke the fire, dowsing, cairn stacking). Every game pays out
@@ -94,11 +93,12 @@ FE.module(function (FE) {
     const e = F().els[w.el], cost = FOR.tierCost(e.tier) || 1500, gain = Math.max(40 * FOR.rate(w.el), .05 * cost);
     e.count += gain; pop(w.x, w.y - 20, `+${FE.fmt(gain)} ${w.el}`); dropWisp(w); FOR.burst(w.el, 10); FOR.render(); FE.save();
   }
-  const gone = () => false;                                                                  // (layer 1 is never gone now: the "own star" ending reskins it)
-  const questsOpen = () => !!(FE.bld && FE.bld.has('shrine'));                                // a shrine is placed on layer 2
-  const gamesOpen = () => !!(FE.bld && FE.bld.has('grove'));                                  // a trial grove is placed on layer 2
-  const star = () => FOR.isStar();
-  const home = () => star() ? 'star' : FOR.place();
+  const gone = () => false;                                                                  // (layer 1 is never gone)
+  const questsOpen = () => !!(FE.bld && FE.bld.open());                                       // the quests come with the building map (there is no quest building any more)
+  // each mini-game belongs to one element, and is opened by that element's trial ground on the building map (buildings.js)
+  const gameOn = id => !!(FE.bld && FE.bld.hasGame(GAMES[id].el)) || !!(FE.testingOn && FE.testingOn());
+  const gamesOpen = () => Object.keys(GAMES).some(gameOn);
+  const home = () => FOR.place();
   setInterval(() => {                                                                        // wisps drift, wander and fade
     if (gone()) { wisps.slice().forEach(dropWisp); return; }
     if (!wisps.length) return;
@@ -143,11 +143,11 @@ FE.module(function (FE) {
 
   // ---------------------------------------------------------------- quests
   const taskText = q => q.kind === 'gen' ? `Gather <b>${FE.fmt(q.x)}</b> in <b>${FE.minutes(q.secs)}</b>`
-    : q.kind === 'frenzy' ? `Click the ${star() ? 'star' : 'vessel'} <b>${q.x} times</b> within <b>${FE.minutes(q.secs)}</b>`
+    : q.kind === 'frenzy' ? `Click the vessel <b>${q.x} times</b> within <b>${FE.minutes(q.secs)}</b>`
     : q.kind === 'fuse' ? `<b>Fuse</b> a build within <b>${FE.minutes(q.secs)}</b>`
-    : q.kind === 'grow' ? `Grow a <b>${star() ? 'star' : 'vessel'}</b> within <b>${FE.minutes(q.secs)}</b>`
+    : q.kind === 'grow' ? `Grow a <b>vessel</b> within <b>${FE.minutes(q.secs)}</b>`
     : `Buy <b>no builds</b> for the next <b>${FE.minutes(q.secs)}</b>`;
-  const punishText = k => k === 'frost' ? `a ${star() ? 'cold spell' : 'frost'}: production ×0.4 for ${FE.minutes(CFG.frostSec)}` : k === 'damp' ? `${star() ? 'solar calm' : 'damp wood'}: each click builds ×0.25 momentum for ${FE.minutes(CFG.dampSec)}` : `an ${star() ? 'ion storm' : 'ash fall'}: you lose 30% of your current element`;
+  const punishText = k => k === 'frost' ? `a frost: production ×0.4 for ${FE.minutes(CFG.frostSec)}` : k === 'damp' ? `damp wood: each click builds ×0.25 momentum for ${FE.minutes(CFG.dampSec)}` : `an ash fall: you lose 30% of your current element`;
   function makeOffers() {
     const f = F(), e = f.els[f.cur], rate = IDS.reduce((a, k) => a + FOR.rate(k), 0), kinds = ['gen', 'frenzy', 'nobuy'], cost = FOR.tierCost(e.tier);
     if (FOR.BUILDS.some(b => e.up[b][0] >= 4)) kinds.push('fuse');
@@ -198,7 +198,7 @@ FE.module(function (FE) {
             c.appendChild(FE.panelButton('Accept', () => acceptQuest(i))); box.appendChild(c);
           });
           box.appendChild(FE.h('div', 'btns')).appendChild(FE.panelButton('Ask for other quests', () => { Q().offers = makeOffers(); FE.save(); }));
-        } else if (!questsOpen()) box.appendChild(FE.h('p', '', 'Place a shrine on the building map (layer 2) to open the quests.'));
+        } else if (!questsOpen()) box.appendChild(FE.h('p', '', 'Build the building map first (it opens when a vessel has grown) to open the quests.'));
         else box.appendChild(FE.h('p', '', 'New quests in <span id="fq-cd"></span>.'));
         box.appendChild(FE.h('div', 'btns')).appendChild(FE.panelButton('Close', FE.closePanel));
       },
@@ -240,16 +240,11 @@ FE.module(function (FE) {
   const lv = id => P().up[id] || 0, ucost = u => Math.round(u.cost * Math.pow(1.7, lv(u.id)));
   let W = 0, H = 0, DPR = 1, cv, cx, scene = null, run = null, G = null, gid = '', raf = 0, last = 0, mx = 0, my = 0;
 
-  let sceneFor = '';
-  function sceneBg() {                                                                        // a dark forest (or the cave, or space), drawn once per size
+  let sceneFor = '', lastInfo = '';
+  function sceneBg() {                                                                        // a dark forest (or the cave), drawn once per size
     scene = document.createElement('canvas'); scene.width = Math.round(W * DPR); scene.height = Math.round(H * DPR);
     const c = scene.getContext('2d'); c.setTransform(DPR, 0, 0, DPR, 0, 0);
     sceneFor = FOR.sceneMode();
-    if (sceneFor === 'star') {
-      c.fillStyle = '#02030a'; c.fillRect(0, 0, W, H);
-      for (let i = 0; i < 400; i++) { c.fillStyle = `rgba(255,255,255,${.15 + .6 * hs(i, 3)})`; const z = .6 + 1.4 * Math.pow(hs(i, 4), 3); c.fillRect(hs(i, 1) * W, hs(i, 2) * H, z, z); }
-      return;
-    }
     if (sceneFor === 'cave') {
       const g0 = c.createRadialGradient(W / 2, H * .6, 0, W / 2, H * .6, Math.max(W, H) * .7); g0.addColorStop(0, '#15121a'); g0.addColorStop(1, '#030305'); c.fillStyle = g0; c.fillRect(0, 0, W, H);
       c.fillStyle = '#08070b';
@@ -412,15 +407,9 @@ FE.module(function (FE) {
     }
   };
   const TIERS = ['A quiet night', 'A good night', 'A great night', 'A wondrous night'];
-  // the same games on the "own star" path: the same rules, named for the sky
-  const STARNAME = {
-    fireflies: { title: 'Comet Catch', blurb: 'Comets drift through the dark. Click to sweep your net over them; quick catches in a row build a combo. Thirty seconds.' },
-    stoke: { title: 'Stoke the Core', blurb: 'The star\u2019s core cools all the time, and solar winds knock it down. Click to add heat and hold it in the golden band: the longer you stay in it, the more each second is worth. Do not let it flare. Twenty-five seconds.' },
-    dowse: { title: 'Gravity Wells', blurb: 'Three gravity wells hide in the dark. Click to probe: a ring shows how far the nearest unfound well is from that spot, so it lies somewhere on the ring. Find them all with as few probes as you can.' },
-    cairn: { title: 'Ring Builder', blurb: 'A plate of rock swings above your orbital ring. Click to drop it: only the part that lands on the plate below stays, so the stack narrows. A perfect drop keeps the full width. Stack fourteen.' }
-  };
-  const title = id => star() ? STARNAME[id].title : GAMES[id].title;
-  const blurb = id => star() ? STARNAME[id].blurb : GAMES[id].blurb;
+
+  const title = id => GAMES[id].title;
+  const blurb = id => GAMES[id].blurb;
   const ready = id => (P().cd[id] || 0) - Date.now();
 
   function showRes(html) { const r = $('fp-res'); r.innerHTML = `<div class="fp-box">${html}</div>`; r.hidden = false; r.querySelector('button').onclick = leave; }
@@ -435,7 +424,7 @@ FE.module(function (FE) {
     run.done = true;
   }
   function leave() {
-    cancelAnimationFrame(raf); raf = 0; run = null; g.hidden = true; $('fp-res').hidden = true; FE.modalOpen = false; FOR.render();
+    cancelAnimationFrame(raf); raf = 0; run = null; g.hidden = true; $('fp-res').hidden = true; FE.modalOpen = false; FE.minigame = false; FOR.render();
   }
   function loop(now) {
     raf = requestAnimationFrame(loop);
@@ -445,12 +434,12 @@ FE.module(function (FE) {
     if (!run.over && !run.done) { G.step(run, dt); if (run.over) finishGame(); }
     cx.setTransform(DPR, 0, 0, DPR, 0, 0); cx.clearRect(0, 0, W, H); cx.drawImage(scene, 0, 0, W, H);
     if (!run.done) G.draw(run, cx);
-    $('fp-info').textContent = G.info(run);
+    const inf = G.info(run); if (inf !== lastInfo) { lastInfo = inf; $('fp-info').textContent = inf; }
   }
   function play(id) {
-    if (ready(id) > 0 || run) return;
+    if (ready(id) > 0 || run || !gameOn(id)) return;
     FE.closePanel(); P().cd[id] = Date.now() + CFG.gameCd * 1000; FE.save();
-    gid = id; G = GAMES[id]; g.hidden = false; FE.modalOpen = true; $('fp-res').hidden = true; $('fp-title').textContent = title(id);
+    gid = id; G = GAMES[id]; g.hidden = false; FE.modalOpen = true; FE.minigame = true;       // (the layers behind stop drawing while a game is on) $('fp-res').hidden = true; $('fp-title').textContent = title(id);
     cv = $('fp-cv'); cx = cv.getContext('2d'); W = H = 0; fit(); run = G.start(); run.mx = mx = W / 2; run.my = my = H / 2;
     last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
   }
@@ -462,13 +451,15 @@ FE.module(function (FE) {
   function showGames() {
     FE.openPanel({
       kind: 'fgames', close() { FE.drawer.hide(); },
-      sig: () => JSON.stringify([P().shards, P().up, P().best]),
+      sig: () => JSON.stringify([P().shards, P().up, P().best, Object.keys(GAMES).map(gameOn)]),
       build(box) {
         box.appendChild(FE.h('h3', '', 'Mini-games'));
         box.appendChild(FE.h('p', 'dim', 'Played full screen. Every game pays shards, kept for good, and a reward that gets stronger with your score. Spend shards in the Workshop at the side.'));
         for (const id of Object.keys(GAMES)) {
           const d = GAMES[id], c = FE.h('div', 'qcard', `<div class="q-task">${title(id)}</div><div class="q-line">${blurb(id)}</div><div class="q-line good">Best: ${P().best[id] || 0} · reward tiers at ${d.th.join(', ')}</div>`);
-          const b = FE.panelButton('Play', () => play(id)); b.id = 'fg-' + id; c.appendChild(b); box.appendChild(c);
+          if (gameOn(id)) { const b = FE.panelButton('Play', () => play(id)); b.id = 'fg-' + id; c.appendChild(b); }
+          else c.appendChild(FE.h('div', 'q-line bad', `Locked: put the ${d.el} trial ground on the building map (left of this layer) to play.`));
+          box.appendChild(c);
         }
         FE.drawer.show('Workshop', P().shards, UPG.map(u => ({
           name: u.name, lvl: lv(u.id), max: u.max, game: u.game ? title(u.game) : 'every game', desc: u.desc, cost: ucost(u),
@@ -498,8 +489,8 @@ FE.module(function (FE) {
     if (q.active) chip(`quest: ${q.active.kind === 'gen' ? `gather ${FE.fmt(q.active.x)}` : q.active.kind === 'frenzy' ? `click ×${q.active.x}` : q.active.kind === 'fuse' ? 'fuse a build' : q.active.kind === 'grow' ? 'grow a vessel' : 'buy nothing'} · ${mmss(q.active.end - now)}`, 'quest');
     if (buffOn()) chip(`warm spell ×${p.buff.mult} · ${mmss(p.buff.end - now)}`, 'good');
     if (p.echo > 0) chip(`echo: ${p.echo} clicks ×6 momentum`, 'good');
-    if (cursed('frost')) chip(`${star() ? 'cold spell' : 'frost'} · ${mmss(p.curse.end - now)}`, 'bad');
-    if (cursed('damp')) chip(`${star() ? 'solar calm' : 'damp wood'} · ${mmss(p.curse.end - now)}`, 'bad');
+    if (cursed('frost')) chip(`frost · ${mmss(p.curse.end - now)}`, 'bad');
+    if (cursed('damp')) chip(`damp wood · ${mmss(p.curse.end - now)}`, 'bad');
     if (wisps.length) chip(`${wisps.length} wisp${wisps.length === 1 ? '' : 's'}`, 'good');
     if (p.shards) chip(`${FE.fmt(p.shards)} shards`, 'dim');
     const html = c.join(''); if (html !== lastChips) { lastChips = html; $('fp-chips').innerHTML = html; }

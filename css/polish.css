@@ -89,3 +89,8 @@
 .c-panel { border-radius: 12px; }
 
 @media (prefers-reduced-motion: reduce) { .ob-in, .ob-glow, #tipbox.on, #ob-hint.on { animation: none !important; } .ob-glow { box-shadow: 0 0 0 1px #aebcff, 0 0 14px 0 #aebcff; } }
+
+/* the skill tree has a building branch now: four rows, three columns. The nodes are a little narrower so the columns never touch. */
+.tree { min-height: 400px; }
+.node { width: min(10.4em, 31%); padding: 6px 8px; }
+.l2-left { overflow-y: auto; }

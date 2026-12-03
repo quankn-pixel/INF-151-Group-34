@@ -16,7 +16,7 @@ FE.module(function (FE) {
       units: Object.fromEntries(ids.map(k => [k, 0])),   // layer 2: how many of each tier 1 unit you have
       stardust: 0,          // (shown to the player as Echoes) spent on the skill tree; units grant it when they die in combat (and orbiting bodies, see below)
       affinity: Object.fromEntries(ids.map(k => [k, false])),   // Elemental Affinity, per element: permanent, never reset
-      stabilizer: false,    // Star Stabilizer: stars may reach tier 4 (no map gives it for now: the map rewards are placeholders)
+      stabilizer: false,    // Star Stabilizer (reward for Breach the Surface): stars may reach tier 4
       cleared: {},          // maps beaten
       mapProg: {},          // what you have already destroyed on a map you have not cleared yet (see combat.js)
       target: null,         // the map Venture Forth sends you to. null = the first map not cleared yet (the arrows under Venture Forth set it: testing only)
