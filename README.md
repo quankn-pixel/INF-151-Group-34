@@ -51,14 +51,14 @@ Or open `index.html` in a browser. No build step and no server needed.
    Every battle opens with a travel intro: the map's story is written out while your army travels there (click to
    continue, Escape to skip). Maps without a written story show `<placeholder>`. The Golem gives a golem core and Awaken
    the Primordial opens the primordials. Units that die are lost, but they leave echoes for the skill tree.
-4. **The end.** Clearing the last map (The Core) restores the world, whatever the restoration tiers show, and ends the story: a few lines of story, then the win screen. There is no star core, galaxy or star path.
+4. **The end.** Clearing the last map (The Core) restores the world, whatever the restoration tiers show, and ends the story: a few lines of story, then the win screen.
 
 A new game starts with only the vessel on screen. The other parts come in one at a time, each with a short hint. Put the
 pointer on a build, a store, a tab or a button to read what it does. The planet in the top right corner of layer 1 is a small view of
 the world; its ring shows the five tiers of restoration.
 
 Keys: `a`, `w`, `e`, `f` build momentum on the element you are on, or switch to another open element. Up and down arrows
-move between layer 1 and the army; left and right arrows move between the buildings, the army and the restoration page.
+move between layer 1 and the army; left and right arrows move between the building map, layer 1 and the world page.
 Progress saves to the browser automatically.
 
 The footer has **settings.**: music and sound on/off with volume sliders, text size, hints on/off, and restart.
@@ -87,7 +87,7 @@ old saves.
   and the mini-map (WebGL 2, with a slower CPU fallback; `game.html?cpu` tests the fallback), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`
   to change what appears when, and the hints), `worldmap.js` is the mini-map (the planet reads `FE.MAPS`, so a new map gets
   its own plate).
-- `js/panel.js`: the panel in the middle of the screen (quests, the mini-map, the win screen).
+- `js/panel.js`: the panel in the middle of the screen (the quests and the combat panels).
 - `css/style.css`, `css/space.css`: styles. `css/polish.css` is loaded last: hover info, hints, the mini-map, and the
   shared look of panels and buttons on every layer.
 - `audio/`: music and sound effects

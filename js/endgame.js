@@ -66,7 +66,8 @@ background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140
     card.appendChild(dl);
     const btns = FE.h('div', 'end-btns'); card.appendChild(btns);
     card.appendChild(FE.h('p', 'end-thanks', 'Thank you for playing Four Elements.'));
-    const close = () => { removeEventListener('keydown', keys, true); d.remove(); FE.render(); };
+    const wasModal = FE.modalOpen; FE.modalOpen = true;                              // the layers behind ignore the keys while it is up
+    const close = () => { removeEventListener('keydown', keys, true); d.remove(); FE.modalOpen = wasModal; FE.render(); };
     const btn = (label, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (cls) b.className = cls; b.addEventListener('click', fn); btns.appendChild(b); return b; };
     function mainButtons() {
       btns.textContent = '';

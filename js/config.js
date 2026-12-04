@@ -125,8 +125,6 @@ FE.module(function (FE) {
     brute:   { r: 2.3, hp: 10, atk: 1, every: 1, reach: 1.2, aggro: 9,  speed: 5, weapon: 'club' },
     stick:   { r: 1.4, hp: 4,  atk: 1, every: 1, reach: .9,  aggro: 9,  speed: 7, weapon: 'stick' },
     mage:    { r: 1.5, hp: 4,  atk: 2, every: 3, range: 20,  aggro: 20, speed: 0, ranged: true },
-    // The Primordial: the ancient thing that has held this planet since it died. One huge, slow, hard-hitting body.
-    primordial: { r: 9, hp: 1500, atk: 12, every: 2.5, reach: 3, aggro: 40, speed: 2, weapon: 'club' },
     giant:   { r: 4.4, hp: 100, atk: 4, every: 2, reach: 2,  aggro: 12, speed: 3, weapon: 'club' },
     // placeholder bosses: the golem is twice as big as the giant (500 health, 10 damage), the primordial twice as big again (10,000 health, 100 damage)
     golem:   { r: 8.8, hp: 500, atk: 10, every: 2, reach: 4, aggro: 24, speed: 3, weapon: 'club' },

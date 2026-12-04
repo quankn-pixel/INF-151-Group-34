@@ -60,7 +60,7 @@ FE.module(function (FE) {
       const b = $('node-' + s.id), owned = FE.has(s.id), avail = FE.skillAvail(s), can = avail && st.stardust >= s.cost, open = FE.layerOpen(s.layer || 1);
       b.classList.toggle('owned', owned); b.classList.toggle('avail', avail); b.classList.toggle('can', can); b.classList.toggle('sealed', !open);
       b.disabled = !can;
-      text(b.querySelector('.n-cost'), owned ? 'condensed' : !open ? 'locked' : `${s.cost} ${FE.echoWord(s.cost)}`);
+      text(b.querySelector('.n-cost'), owned ? 'owned' : !open ? 'locked' : `${s.cost} ${FE.echoWord(s.cost)}`);
       parents(s).forEach(pid => {
         const c = !open ? 'sealed' : owned && FE.has(pid) ? 'on' : FE.has(pid) && !owned ? 'next' : '';
         const l = $(`tl-${s.id}-${pid}`); if (l.getAttribute('class') !== c) l.setAttribute('class', c);

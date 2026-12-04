@@ -171,7 +171,7 @@ function play() {
           orb(ox, oy, id, u * 1.2 * (1 - .65 * p), 1 - .7 * span(t, 3.2, 4.8));
         });
       } },
-      { text: 'You wake in a forest where no light reaches.', ms: 6200, draw(t) {
+      { text: 'You wake in a cave where no light reaches.', ms: 6200, draw(t) {
         sky('#020405', '#071310'); stars(t, .12);
         for (let layer = 0; layer < 3; layer++) {            // three rows of trees, near ones darker and taller
           c.fillStyle = ['#0b1a17', '#061110', '#020807'][layer];

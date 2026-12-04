@@ -175,9 +175,11 @@ FE.module(function (FE) {
   FE.bldMom = k => { const e = E(), d = e.sum('drum', k) + e.drum[k]; return { cap: DRUM_CAP * d, slow: 1 / (1 + DRUM_SLOW * d) }; };       // read by forest.js
   FE.combatRegen = () => { const e = E(), n = e.count('spring'); return n ? Math.min(.06, .01 * n) * e.sum('spring') / n : 0; };
   const oldStats = FE.unitStats;
+  // the exact multipliers (state.js uses them for golems and the primordial: rounded speck stats would skew them)
+  FE.unitMult = () => { const e = E(), ban = e.sum('banner'); return { hp: 1 + .04 * ban + e.x.hp, atk: 1 + .08 * ban + e.x.atk }; };
   FE.unitStats = id => {
-    const st = oldStats(id), e = E(), r = v => Math.round(v * 10) / 10, ban = e.sum('banner');
-    return { hp: r(st.hp * (1 + .04 * ban + e.x.hp)), atk: r(st.atk * (1 + .08 * ban + e.x.atk)) };
+    const st = oldStats(id), m = FE.unitMult(), r = v => Math.round(v * 10) / 10;
+    return { hp: r(st.hp * m.hp), atk: r(st.atk * m.atk) };
   };
   const nexusRate = b => { const lv = B().nexus[b.el] || 1, t = FOR.state().els[b.el].tier, e = E(); return ESS_RATE * lv * (1 + .25 * t) * e.boost(b) * (1 + (e.ess[b.id] || 0)); };
   const essRate = () => placed().reduce((r, b) => r + (b.type === 'nexus' ? nexusRate(b) : 0), 0) * (FE.has('bess') ? 1.5 : 1);
@@ -193,8 +195,8 @@ FE.module(function (FE) {
 #pages[data-view="3"] #pageB{transform:translate(-200%,100%)}#pages[data-view="5"] #pageB{transform:translateX(-200%)}#pages[data-view="4"] #pageB{transform:none}
 #pages[data-view="4"] #page2{transform:translate(100%,-100%)}#pages[data-view="4"] #page3{transform:translate(200%,-100%)}
 #pages[data-view="4"] #pageF{transform:translateX(100%)}
-#bm-go{top:34px;left:124px;transform:none}
-@media (max-width:860px){#bm-go{left:76px;top:20px}}
+#bm-go{top:34px;left:24px;transform:none}
+@media (max-width:860px){#bm-go{left:10px;top:20px}}
 #bm-cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}#bm-cv.pan{cursor:grabbing}
 .bm-top{position:absolute;left:140px;right:330px;top:16px;pointer-events:none;text-shadow:0 0 10px #000}
 .bm-top h2{margin:0;font-weight:normal;font-size:1.5em;letter-spacing:.06em}.bm-top p{margin:4px 0 0;color:#aab4d8;font-size:.92em}
@@ -259,7 +261,7 @@ FE.module(function (FE) {
   const go = document.createElement('button');                                   // on layer 1 (the forest page), left, halfway down: the way to the buildings
   go.className = 'side-nav left'; go.id = 'bm-go'; go.type = 'button'; go.hidden = true; go.innerHTML = '&#9664; buildings';
   $('pageF').appendChild(go);
-  go.addEventListener('click', () => FE.goto(4));
+  go.addEventListener('click', () => { if (!FE.collapsing) FE.goto(4); });   // not during an extinguish (it only runs on layer 1)
   $('bm-back').addEventListener('click', () => FE.goto(0));
 
   // ---------------------------------------------------------------- moving between the pages: the buildings are view 4
@@ -774,7 +776,7 @@ FE.module(function (FE) {
   // TESTING ONLY: the button also gives essence (game.js defines it, and loads last: so wrap it once every script has run)
   addEventListener('DOMContentLoaded', () => {
     const tu = FE.testingUnlock;
-    if (tu) FE.testingUnlock = function () { const r = tu.apply(this, arguments); B().essence += 2000; FE.render(); return r; };
+    if (tu) FE.testingUnlock = function () { const s = FE.state; if (!s.cur || FE.collapsing || FE.combat.active) return; const r = tu.apply(this, arguments); B().essence += 2000; FE.render(); return r; };
   });
 
   // ---------------------------------------------------------------- the interface the rest of the game uses

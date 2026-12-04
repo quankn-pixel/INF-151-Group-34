@@ -175,7 +175,7 @@ FE.module(function (FE) {
             c.appendChild(FE.panelButton('Accept', () => acceptQuest(i))); box.appendChild(c);
           });
           box.appendChild(FE.h('div', 'btns')).appendChild(FE.panelButton('Ask for other quests', () => { Q().offers = makeOffers(); FE.save(); }));
-        } else if (!questsOpen()) box.appendChild(FE.h('p', '', 'Build the building map first (it opens when a vessel has grown) to open the quests.'));
+        } else if (!questsOpen()) box.appendChild(FE.h('p', '', 'Quests open with the building map, when a vessel grows for the first time.'));
         else box.appendChild(FE.h('p', '', 'New quests in <span id="fq-cd"></span>.'));
         box.appendChild(FE.h('div', 'btns')).appendChild(FE.panelButton('Close', FE.closePanel));
       },

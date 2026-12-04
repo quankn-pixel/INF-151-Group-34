@@ -76,6 +76,7 @@
 .tier-pane { width: min(600px, 100%); display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .tier-pane > .tier-label, .tier-pane > .units { width: 100%; }
 .tier-label { display: flex; align-items: baseline; gap: 12px; }
+body[data-view="2"] .tier-label { box-sizing: border-box; padding-right: 104px; }   /* keep the golem core count clear of the planet in the top right */
 .tier-label .cores { margin-left: auto; color: #dfe6ff; font-size: .62em; letter-spacing: .02em; white-space: nowrap; text-shadow: 0 0 10px rgba(190, 205, 255, .45); }
 .tier-note { width: 100%; margin: 0; color: #6f7ea8; font-size: .95em; line-height: 1.4; }
 .tier-note:empty { display: none; }

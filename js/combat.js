@@ -348,7 +348,7 @@ FE.module(function (FE) {
         ${roster.length ? `<p class="dim">${dustGained === 0 ? 'every unit survived.' : `${roster.length} unit${roster.length === 1 ? '' : 's'} survived.`}</p>` : '<p class="dim">no one survived.</p>'}
         ${report()}
         ${rewardHtml}
-        <div class="btns"><button class="el" id="p-back" type="button">Back</button>${roster.length && next ? `<button class="el" id="p-next" type="button">Proceed &mdash; ${next.name}</button>` : ''}</div>
+        <div class="btns"><button class="el" id="p-back" type="button">Back</button>${roster.length && next ? `<button class="el" id="p-next" type="button">Next: ${next.name}</button>` : ''}</div>
         <p class="dim">Back keeps your surviving units.</p>`);
       $('p-back').onclick = leave;
       if ($('p-next')) $('p-next').onclick = () => {

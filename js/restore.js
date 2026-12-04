@@ -299,7 +299,7 @@ FE.module(function (FE) {
     if (r.dataset.el) return W.tipHtml(W.elInfo(r.dataset.el));
     const core = FE.state.core || {};
     return `<b>The heart of the world</b><span class="${core.ended ? 't-good' : 't-dim'}">${core.ended ? 'freed' : 'lost'}</span><br>Deep under the dead planet. It was lost when the world broke.`
-      + (core.ended ? '' : '<br><span class="t-dim">Clear every battle to free it.</span>');
+      + (core.ended ? '' : `<br><span class="t-dim">Clear ${FE.MAPS[FE.MAPS.length - 1].name} to free it.</span>`);
   }
   function overRow(e) {
     const r = e.target.closest && e.target.closest('.rs-row');

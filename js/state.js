@@ -46,7 +46,7 @@ FE.module(function (FE) {
   };
   // every buff that other files put on tier 1 stats (war banners, synergies, the core weapon: they wrap FE.unitStats) also
   // reaches golems and the primordial: the same multiplier as a speck of their element gets
-  const buff = id => { const u = FE.UNITS.find(x => x.id === id), st = FE.unitStats(id); return { hp: st.hp / (u.hp * FE.hpAura()), atk: st.atk / u.atk }; };
+  const buff = id => { if (FE.unitMult) return FE.unitMult(id); const u = FE.UNITS.find(x => x.id === id), st = FE.unitStats(id); return { hp: st.hp / (u.hp * FE.hpAura()), atk: st.atk / u.atk }; };   // buildings.js gives the exact multipliers
   FE.golemStats = id => {
     const g = FE.GOLEMS.find(x => x.id === id), b = buff(id);
     return { hp: Math.round(g.hp * FE.hpAura() * b.hp), atk: Math.round(g.atk * b.atk), shield: g.shield || 0, heal: g.heal || 0 };
