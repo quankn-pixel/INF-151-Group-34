@@ -33,7 +33,7 @@ FE.module(function (FE) {
       done: () => FOR.momentum() > .5 || F().buys > 0 },
     { id: 'store', view: 0, when: () => fe().count >= 8 || F().buys > 0, els: ['fz-store'], at: 'fz-store', side: 'right',
       text: () => `Your stores. This is how much ${F().cur} you hold.` },
-    { id: 'builds', view: 0, when: () => fe().count >= FE.UPS.res.base || F().buys > 0, els: ['fz-ups'], at: 'fz-ups', side: 'left',
+    { id: 'builds', view: 0, when: () => fe().count >= FOR.UPS.res.base || F().buys > 0, els: ['fz-ups'], at: 'fz-ups', side: 'left',
       text: () => `Builds. Spend ${F().cur} here to gather faster. Put the pointer on a build to see what it does.`,
       done: () => F().buys > 0 },
     { id: 'bar', view: 0, when: () => F().buys > 0 || any(k => F().els[k].tier > 0), els: ['fz-cond'], at: 'fz-cond', side: 'bottom',
@@ -44,11 +44,9 @@ FE.module(function (FE) {
     { id: 'map', view: 0, when: () => any(k => F().els[k].tier > 0) || FE.state.layer2, els: ['wm'], at: 'wm', side: 'right',
       text: () => 'The dead world. Each battlefield is a plate of scorched land that comes back to life when you win it back. The ring shows what each element has restored.' },
     { id: 'bmap', view: 0, when: () => seen('map') && !!(FE.bld && FE.bld.open()), els: ['bm-go'], at: 'bm-go', side: 'right',
-      text: () => 'A vessel has grown, and the building map is open: to the left of this layer. Your first nexus stands there, making essence. Buildings give more production, units and other elements, and the trial grounds open the mini-games. Click here, or press the left arrow.' },
+      text: () => 'A vessel has grown, and the building map is open: to the left of this layer. Your first nexus stands there, making essence. Buildings give more production, stronger units and other elements. Click here, or press the left arrow.' },
     { id: 'world', view: 0, when: () => seen('bmap'), at: 'wm', side: 'right',
       text: () => 'Click the world, or press the right arrow, to see the whole planet: every battlefield, and how much each element has restored.' },
-    { id: 'games', view: 0, when: () => shown('fp-gb'), els: ['fp-gb'], at: 'fp-gb', side: 'bottom',
-      text: () => 'A mini-game is open. Play it for shards and a reward. Each element\u2019s trial ground opens its own game.' },
     { id: 'quests', view: 0, when: () => shown('fp-qb'), els: ['fp-qb'], at: 'fp-qb', side: 'bottom',
       text: () => 'Quests are open. A quest is a task with a time limit. Finish it for a reward. Fail it and you pay a price.' },
     { id: 'ext', view: 0, when: () => shown('fz-ext'), els: ['fz-ext'], at: 'fz-ext', side: 'bottom',
@@ -59,13 +57,13 @@ FE.module(function (FE) {
     { id: 'venture', view: 2, when: () => any(k => FE.state.units[k] > 0) || Object.keys(FE.state.cleared).length > 0, els: ['venture'], at: 'btn-venture', side: 'left',
       text: () => 'Venture Forth sends all your units into battle. A unit that dies is lost, but it leaves an echo.' },
     { id: 'bshop', view: 4, when: () => true, at: 'bm-side', side: 'left',
-      text: () => 'Essence buys buildings here. Click a letter to buy a building of that element. It goes to the inventory at the bottom: drag it onto the map. A Trial Ground opens that element\u2019s mini-game (one for each element).',
+      text: () => 'Essence buys buildings here. Under each frame are its price and its element. Rest the pointer on a frame to see what it does, and click it to buy. It goes to the inventory at the bottom: drag it onto the map.',
       done: () => FE.state.bld.list.length > 1 },
     { id: 'binv', view: 4, when: () => FE.state.bld.list.some(b => !b.on), at: 'bm-inv', side: 'top',
       text: () => 'Drag a building from here onto the map. Drag the empty ground to look around, and use the wheel to zoom. Click a placed building to use it or take it back.',
       done: () => FE.state.bld.list.filter(b => b.on).length > 1 },
-    { id: 'bsyn', view: 4, when: () => IDS.filter(k => FE.state.bld.nexus[k] > 0).length > 1, at: 'bm-side', side: 'left',
-      text: () => 'Two elements now. Buildings of different elements that stand side by side (at most one tile apart) make a synergy: both elements make more, and each pair adds something of its own. The list is at the bottom of this panel.' },
+    { id: 'bsyn', view: 4, when: () => FE.state.bld.list.filter(b => b.on).length > 2, at: 'bm-side', side: 'left',
+      text: () => 'Buildings work together only when they touch: they must share an edge. Each building has its own synergy (rest the pointer on its frame to read it). The synergies you have are at the bottom of this panel.' },
     { id: 'tier2', view: 2, when: () => FE.layerOpen && FE.layerOpen(2), at: 'tt-2', side: 'left',
       text: () => 'Golems are open. Buy a golem type in the Echoes tree, then forge it here with your golem core. A golem that falls comes back after 5 minutes.' },
     { id: 'tier3', view: 2, when: () => FE.layerOpen && FE.layerOpen(3), at: 'tt-3', side: 'left',
@@ -140,7 +138,6 @@ FE.module(function (FE) {
   }
   function tick() {
     if (!booted || !FE.state.cur || !F().cur) return;
-    if (FE.forestGone && FE.forestGone()) { if (cur) closeHint(); document.querySelectorAll('.ob-hide').forEach(e => e.classList.remove('ob-hide')); return; }
     gate();
     const now = performance.now();
     if (cur) {

@@ -15,10 +15,9 @@
  *
  * You start with one element. The others open on layer 1 when you own their elemental nexus (buildings.js, layer 2).
  *
- * The old star layer (view 1, space.js and ui.js) never opens now: the "own star" ending reskins this layer instead.
- * Internally the old numbering is kept so that nothing else has to change: view 1 = the old space page, 2 = the army,
- * 3 = combat, 4 = the buildings (left of the army), 5 = the restoration page (right of the army), and this layer is view 0.
- * This file takes over FE.goto, the wheel / swipe / arrow keys, and the layer links. Load it after ui.js and before controls.js. */
+ * The views: 0 = this layer, 2 = the army (above it), 3 = combat (right of the army), 4 = the buildings (left of this layer),
+ * 5 = the restoration page (right of this layer). (View 1 was the old star layer, which is gone; the numbers were kept.)
+ * This file owns FE.goto, the wheel / swipe / arrow keys, and the layer links. Load it after ui.js and before controls.js. */
 FE.module(function (FE) {
   const $ = FE.$, TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -37,7 +36,7 @@ FE.module(function (FE) {
   const blankEl = () => ({ count: 0, tier: 0, gems: 0, up: Object.fromEntries(BUILDS.map(b => [b, [0, 0, 0, 0]])), fu: Object.fromEntries(BUILDS.map(b => [b, 0])) });
   // stats: what each element has done, ever (an extinguish does not clear it). The restoration bar (restore.js) reads it.
   const blankStats = () => Object.fromEntries(IDS.map(k => [k, { buys: 0, ext: 0, best: 0, grows: 0 }]));
-  const blank = () => ({ cur: null, home: null, seen: {}, els: Object.fromEntries(IDS.map(k => [k, blankEl()])), stats: blankStats(), l3: false, l3seen: false, ext: 0, buys: 0 });
+  const blank = () => ({ cur: null, home: null, seen: {}, els: Object.fromEntries(IDS.map(k => [k, blankEl()])), stats: blankStats(), ext: 0, buys: 0 });
   const oldFresh = FE.freshState;
   FE.freshState = () => Object.assign(oldFresh(), { forest: blank() });
   if (!FE.state.forest) FE.state.forest = blank();
@@ -50,7 +49,7 @@ FE.module(function (FE) {
   const TIER_COST = [1200, 50000, 2500000], MAX_T = 3, EXT_MIN = 2;              // what a vessel costs to grow; the lowest tier that can be extinguished
   const tierCost = t => t >= MAX_T ? null : TIER_COST[t];
   const yieldOf = t => (t >= 3 ? 3 : 1) * (FE.has('dbl') ? 2 : 1);              // crystals an extinguished vessel gives
-  // the builds of this layer: [base cost, growth per buy, shown once you hold this many]. (FE.UPS is the old star layer's table.)
+  // the builds of this layer: [base cost, growth per buy, shown once you hold this many]
   const UPS = {
     res:  { base: 12,   grow: 2.1,  show: 0 },       // momentum: each one raises how far momentum can multiply production
     gath: { base: 25,   grow: 1.24, show: 10 },      // +1 per second each
@@ -122,7 +121,6 @@ FE.module(function (FE) {
                    ref: { air: ['condenser', 'cold coil', 'frost still', 'sky still'], water: ['still', 'pearl bed', 'oyster reef', 'pearl deep'], earth: ['smelter', 'crucible', 'geode kiln', 'deep forge'], fire: ['kiln', 'cinder pit', 'ash furnace', 'cinder engine'] },
                    cat: { air: ['wind chime', 'chime tower', 'storm bell', 'tempest choir'], water: ['font', 'fountain', 'tide font', 'great font'], earth: ['geode press', 'stone mill', 'grinding hall', 'world press'], fire: ['crucible', 'flame altar', 'cinder heart', 'sun altar'] },
                    res: ['tending', 'practiced hand', 'steady craft', 'mastery'], harm: ['harmony', 'accord', 'communion', 'unity'] };
-  const isStar = () => false;                                                   // (the star layer is gone; kept so older callers read false)
   const nm = (b, el, t) => b === 'res' || b === 'harm' ? FNAMES[b][t] : FNAMES[b][el][t];
   const gemName = el => GEM[el];
   // add n base units of a build, fusing whatever is full; returns the level of the highest fusion made (0 = none)
@@ -137,16 +135,12 @@ FE.module(function (FE) {
   const VERB = { fire: 'Feed the fire', water: 'Deepen the pool', air: 'Widen the vent', earth: 'Heap the cairn' };
   const INTRO = { fire: 'The %s is dark and cold. Rake the embers.', water: 'The %s is dark. Water has pooled in a hollow.',
                   air: 'The %s is dark. Steam seeps from a crack in the cold ground.', earth: 'The %s is dark. Loose dirt and stones are creeping toward one spot.' };
-  // where this layer is: underground until the surface is won, the forest after that, a star in space on the "own star" path
+  // where this layer is: underground until the surface is won, the forest after that
   const sceneMode = () => FE.state.cleared && FE.state.cleared.breach ? 'forest' : 'cave';
   const place = () => sceneMode() === 'cave' ? 'cave' : 'forest';
   const vname = (el, t) => VNAME[el][t];
   const verb = el => VERB[el];
   const extWord = () => 'extinguish';
-  // The old star layer (view 1) never opens any more: the "own star" ending reskins this layer instead (see sceneMode).
-  const gone = () => false;
-  const l3Open = () => false;
-  FE.forestLayer3Open = l3Open; FE.forestGone = gone;
   const busy = () => FE.collapsing || FE.modalOpen;
 
   // ---------------------------------------------------------------- page and styles
@@ -163,11 +157,9 @@ FE.module(function (FE) {
 #fz-mult{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;font-size:1.7em;letter-spacing:.05em;color:var(--c,#fff);font-variant-numeric:tabular-nums;text-shadow:0 0 12px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.9)}
 #pageF .game-title{color:var(--c,#e9eefc);text-shadow:0 0 18px rgba(0,0,0,.8),0 0 22px color-mix(in srgb,var(--c,#fff) 45%,transparent)}#pageF .goal{color:#b8c2e2;text-shadow:0 0 10px rgba(0,0,0,.9)}#pageF .goal.ready{color:#fff}
 #pageF .tab,#pageF .box,#pageF .upgrades,#pageF .store{background:rgba(8,11,20,.88)}#pageF .card{background:rgba(8,11,20,.9)}
-#pages:not(.nf) #nav-up{display:none!important}#pages.nf #pageF{display:none}
-#pages:not(.nf)[data-view="0"] #page2{transform:translateY(-100%)}#pages:not(.nf)[data-view="0"] #page1{transform:translateY(-200%)}
-#pages:not(.nf)[data-view="2"] #pageF{transform:translateY(100%)}#pages:not(.nf)[data-view="2"] #page1{transform:translateY(-100%)}
-#pages:not(.nf)[data-view="1"] #pageF{transform:translateY(200%)}#pages:not(.nf)[data-view="1"] #page2{transform:translateY(100%)}#pages:not(.nf)[data-view="1"] #page1{transform:none}
-#pages:not(.nf)[data-view="3"] #pageF{transform:translateY(100%)}#pages:not(.nf)[data-view="3"] #page1{transform:translateY(-100%)}
+#pages[data-view="0"] #page2{transform:translateY(-100%)}
+#pages[data-view="2"] #pageF{transform:translateY(100%)}
+#pages[data-view="3"] #pageF{transform:translateY(100%)}
 @media (max-width:860px){#pageF{overflow-y:auto;grid-template-rows:auto auto auto}}`;
   document.head.appendChild(css);
 
@@ -188,9 +180,6 @@ FE.module(function (FE) {
     <aside class="box store" id="fz-store"><span class="label">stores</span><div id="fz-rows"></div></aside>
     <button class="nav up" id="fz-up" type="button" aria-disabled="true">&#9650; layer 2</button>`;
   $('pages').insertBefore(page, $('pages').firstChild);
-  const mkNav = (id, cls, html, parent) => { const b = document.createElement('button'); b.id = id; b.type = 'button'; b.className = cls; b.innerHTML = html; b.hidden = true; parent.appendChild(b); return b; };
-  const navL3 = mkNav('nav-l3', 'nav up unlocked', '&#9650; layer 3', $('page2'));        // the army: up to the stars
-  const navL2 = mkNav('nav-l2', 'nav down', '&#9660; layer 2', $('page1'));               // the stars: down to the army
   FE.view = 0; $('pages').dataset.view = '0';
 
   const bg = $('fz-bg'), cx = bg.getContext('2d'), btn = $('fz-btn');
@@ -471,7 +460,7 @@ FE.module(function (FE) {
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(.05, (now - last) / 1000); last = now;
-    if (FE.view !== 0 || FE.minigame || document.hidden || !F().cur || !size()) return;
+    if (FE.view !== 0 || document.hidden || !F().cur || !size()) return;
     T += dt; kick = Math.max(0, kick - dt * 3); flash = Math.max(0, flash - dt * 1.4);
     momV += (mom - momV) * Math.min(1, dt * (mom > momV ? 10 : 7));
     if (Math.abs(mom - momV) < .0005) momV = mom;
@@ -501,10 +490,10 @@ FE.module(function (FE) {
     c.drawImage(scene, 0, 0, PW, PH);
     if (mode !== 'cave') for (let i = 0; i < 50; i++) {                                     // a few stars twinkle
       const a = .35 + .55 * Math.sin(T * (.6 + 2 * hs(i, 6)) + i * 3) * .5 + .3;
-      c.fillStyle = `rgba(255,255,255,${clamp(a, 0, 1) * .55})`; c.fillRect(hs(i * 3, 1) * PW, Math.pow(hs(i * 3, 2), 1.4) * PH * (mode === 'star' ? 1 : .62 * .92), 1.6, 1.6);
+      c.fillStyle = `rgba(255,255,255,${clamp(a, 0, 1) * .55})`; c.fillRect(hs(i * 3, 1) * PW, Math.pow(hs(i * 3, 2), 1.4) * PH * .62 * .92, 1.6, 1.6);
     }
     c.globalCompositeOperation = 'lighter';                                                  // fireflies (glow-worms in the cave), and the vessel's light
-    if (mode !== 'star') for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 14; i++) {
       const cave = mode === 'cave', x = hs(i, 41) * PW + Math.sin(T * .35 + i * 5) * (cave ? 8 : 40), y = (cave ? PH * (.04 + .14 * hs(i, 42)) : PH * (.55 + .4 * hs(i, 42))) + Math.cos(T * .4 + i * 3) * (cave ? 4 : 18), a = Math.pow(Math.max(0, Math.sin(T * 1.2 + i * 2)), 3) * .8;
       if (a > .02) glow(c, x, y, 8, cave ? '#8affe0' : '#d8ff8a', a);
     }
@@ -515,7 +504,7 @@ FE.module(function (FE) {
     glow(c, VX, VY + 50 * sz, 300 * sz * (1 + .25 * vt), p.glow, (.1 + .035 * vt) * exA + .05 * flash + .08 * momV);
     c.globalCompositeOperation = 'source-over';
 
-    if (exA > .01) {                                                                         // the vessel (a star on the "own star" path)
+    if (exA > .01) {                                                                         // the vessel
       c.save(); c.globalAlpha = exA; c.translate(VX, VY); c.scale(sz * (1 + .05 * kick), sz * (1 + .05 * kick));
       VESSEL[el](c, I * (ex && !ex.applied ? Math.max(.25, exA) : 1) * (1 + .12 * momV), Math.max(kick, momV * .35), tier);
       c.restore();
@@ -610,7 +599,7 @@ FE.module(function (FE) {
     FE.save(); renderForest();
   }
   FE.forest = { state: F, gather, grow, buy, switchEl, extinguish, rate, clickGain, mods: MODS, gift, nm, lvE, tierCost, render: () => renderForest(), FUSE_N, FUSE_V, BUILDS,
-                mult, yieldOf, EXT_MIN, MAX_T, vname, verb, unlocked, home, sceneMode, isStar, place, extWord, gemName, TRAITS, flow,      // read by hover.js, onboard.js, worldmap.js, buildings.js and restore.js
+                mult, yieldOf, EXT_MIN, MAX_T, vname, verb, unlocked, home, sceneMode, place, UPS, extWord, gemName, TRAITS, flow,      // read by hover.js, onboard.js, worldmap.js, buildings.js and restore.js
                 momentum: () => mom, momMult, stat,
                 busy: () => busy() || !!ex, burst: (el, n) => { for (let i = 0; i < n && P.length < 300; i++) P.push({ type: 'spark', col: FE.PAL[el].glow, x: VX + rand(-60, 60) * S0, y: VY + 10 * S0, vx: rand(-90, 90), vy: -rand(80, 220), g: 200, t: 0, life: rand(.6, 1.2), r: rand(1.5, 3.5) }); } };
 
@@ -705,39 +694,19 @@ FE.module(function (FE) {
     const up = $('fz-up'); up.hidden = FE.view !== 0 || !s.layer2; up.classList.toggle('unlocked', s.layer2); up.setAttribute('aria-disabled', String(!s.layer2));   // shown once layer 2 is open
   }
 
-  // the old star layer, now layer 3: its goal line used to say "Layer 2: Raise an Army" whenever layer 2 was open, which would
-  // hide the star's own goal for good. ui.js only rewrites the line when its text changes, so we overwrite it here.
-  function fixStarGoal() {
-    const e = FE.E(), el = FE.el(), cost = FE.nextStarCost(), ready = cost != null && !e.exo && !e.strange && e.count >= cost;
-    if (!el || ready || e.exo || e.strange) return;
-    const have = cost != null && e.count >= cost ? 'ready.' : cost != null ? `${FE.fmt(e.count)} / ${FE.fmt(cost)}.` : '';
-    const t = cost == null ? 'your star is as large as it can grow. collapse it for crystals.'
-      : e.tier === 0 ? `gather ${FE.fmt(cost)} ${el} and condense it into a star: ${have}`
-      : `condense a tier ${e.tier + 1} star: ${have}${e.tier >= FE.COLLAPSE_TIER ? ' or collapse this one.' : ''}`;
-    txt($('goal'), t);
-  }
   const oldRender = FE.render;
   FE.render = function () {
     oldRender();
     renderForest();
-    navL3.hidden = gone() || FE.view !== 2 || !l3Open();
-    navL2.hidden = gone() || FE.view !== 1;
-    if (FE.view === 1) fixStarGoal();
   };
 
   // ---------------------------------------------------------------- moving between the layers
-  // from the bottom: the forest (0), the army (2), the stars (1). Combat (3) is to the right of the army.
+  // from the bottom: this layer (0), the army (2). Combat (3) is to the right of the army.
   let booted = false, lastNav = 0;
-  const oldGoto = FE.goto;
   FE.goto = function (v, instant) {
-    if (gone()) {                                                                    // the forest is gone: the old layers are back in their own places
-      $('pages').classList.add('nf'); document.body.classList.add('nf');
-      if (!booted) { booted = true; lateInit(); }
-      return oldGoto.call(this, v === 0 ? 1 : v, instant);
-    }
-    if (!booted) { booted = true; v = 0; instant = true; lateInit(); }             // ui.js opens "layer 1" at the start: that is the forest now
+    if (!booted) { booted = true; v = 0; instant = true; lateInit(); }             // ui.js opens layer 1 at the start
     const s = FE.state;
-    if (v === 1 && !l3Open()) return;
+    if (v === 1) return;                                                           // (the old star layer is gone)
     if (v === 2 && !s.layer2) return;
     if (v === 3 && !FE.combat.active) return;
     FE.view = v;
@@ -748,39 +717,34 @@ FE.module(function (FE) {
     document.body.classList.toggle('v2', v >= 2);
     document.body.classList.toggle('v3', v === 3);
     if (v === 2) FE.scatterDots();
-    [['pageF', 0], ['page1', 1], ['page2', 2], ['page3', 3]].forEach(([id, n]) => { const p = $(id); p.inert = v !== n; p.setAttribute('aria-hidden', String(v !== n)); });
+    [['pageF', 0], ['page2', 2], ['page3', 3]].forEach(([id, n]) => { const p = $(id); p.inert = v !== n; p.setAttribute('aria-hidden', String(v !== n)); });
     if (instant) requestAnimationFrame(() => requestAnimationFrame(() => pages.classList.remove('instant')));
     FE.render();
   };
   function lateInit() {
     if (!F().cur && FE.state.cur) F().cur = FE.state.cur;
     vt = F().cur ? fe().tier : 0;
-    const tu = FE.testingUnlock;                                                   // TESTING ONLY: it also opens layer 3
-    if (tu) FE.testingUnlock = function () { F().l3 = true; return tu.apply(this, arguments); };
   }
   // the links
-  $('nav-down').addEventListener('click', e => { if (gone()) return; e.stopImmediatePropagation(); FE.goto(0); }, true);   // the army's "layer 1" is the forest now
-  navL3.addEventListener('click', () => FE.goto(1));
-  navL2.addEventListener('click', () => FE.goto(2));
+  $('nav-down').addEventListener('click', () => FE.goto(0));                       // the army's "layer 1"
 
-  // wheel, swipe and the arrow keys (controls.js would send them to the old numbering, so they are claimed here first)
+  // wheel, swipe and the arrow keys
   function nav(dir) {                                                              // -1 = up, 1 = down
-    if (gone()) return;
     const now = performance.now();
-    if (FE.collapsing || FE.condensing || FE.view === 3 || FE.modalOpen || now - lastNav < 900) return;
+    if (FE.collapsing || FE.view === 3 || FE.modalOpen || now - lastNav < 900) return;
     const v = FE.view;
-    if (dir < 0) { if (v === 0 && FE.state.layer2) { lastNav = now; FE.goto(2); } else if (v === 2 && l3Open()) { lastNav = now; FE.goto(1); } }
-    else if (v === 1) { lastNav = now; FE.goto(2); } else if (v === 2) { lastNav = now; FE.goto(0); }
+    if (dir < 0) { if (v === 0 && FE.state.layer2) { lastNav = now; FE.goto(2); } }
+    else if (v === 2) { lastNav = now; FE.goto(0); }
   }
   // (the buildings and the restoration page, views 4 and 5, use the wheel and touch themselves: buildings.js, restore.js)
   addEventListener('wheel', e => {
-    if (gone() || FE.view >= 4 || FE.modalOpen || Math.abs(e.deltaY) < 12 || Math.abs(e.deltaX) > Math.abs(e.deltaY) || FE.inScroller(e.target)) return;
+    if (FE.view >= 4 || FE.modalOpen || Math.abs(e.deltaY) < 12 || Math.abs(e.deltaX) > Math.abs(e.deltaY) || FE.inScroller(e.target)) return;
     e.stopPropagation(); nav(e.deltaY < 0 ? -1 : 1);
   }, { capture: true, passive: true });
   let ty = null, tx = null;
-  addEventListener('touchstart', e => { if (gone() || FE.view >= 4 || FE.modalOpen) return; e.stopPropagation(); ty = FE.inScroller(e.target) ? null : e.touches[0].clientY; tx = e.touches[0].clientX; }, { capture: true, passive: true });
+  addEventListener('touchstart', e => { if (FE.view >= 4 || FE.modalOpen) return; e.stopPropagation(); ty = FE.inScroller(e.target) ? null : e.touches[0].clientY; tx = e.touches[0].clientX; }, { capture: true, passive: true });
   addEventListener('touchend', e => {
-    if (gone() || FE.view >= 4 || FE.modalOpen) return; e.stopPropagation();
+    if (FE.view >= 4 || FE.modalOpen) return; e.stopPropagation();
     const dx = tx == null ? 0 : e.changedTouches[0].clientX - tx; tx = null;
     if (FE.view === 0 && FE.sideNav && Math.abs(dx) > 80 && (ty == null || Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - ty) * 1.5)) { ty = null; FE.sideNav(dx > 0 ? -1 : 1); return; }   // sideways on this layer: the buildings or the restoration page
     if (ty == null) return; const d = e.changedTouches[0].clientY - ty; ty = null; if (Math.abs(d) > 70) nav(d > 0 ? -1 : 1);
@@ -791,7 +755,7 @@ FE.module(function (FE) {
   addEventListener('blur', () => { spaceDown = false; }); document.addEventListener('visibilitychange', () => { spaceDown = false; });
   addEventListener('keyup', e => { if (e.key !== ' ') return; const was = spaceDown; spaceDown = false; holdStop('key'); if (was && FE.view === 0) { e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener('keydown', e => {
-    if (gone() || e.ctrlKey || e.metaKey || e.altKey || FE.modalOpen) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || FE.modalOpen) return;
     if (e.target.closest && e.target.closest('input, textarea')) return;
     if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.stopPropagation(); nav(-1); return; }
     if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.stopPropagation(); nav(1); return; }
@@ -810,12 +774,9 @@ FE.module(function (FE) {
   }, true);
 
   // ---------------------------------------------------------------- always running
-  const oldRogue = FE.rogueChance;
-  if (oldRogue) FE.rogueChance = () => l3Open() ? oldRogue() : 0;                   // no rogue stars in a sky nobody has been to yet
   let lastT = performance.now();
   setInterval(() => {
     const t = performance.now(), dt = Math.min((t - lastT) / 1000, 3600); lastT = t;
-    if (gone()) return;
     const f = F(); if (!f.cur) return;
     if (!ex) mom = Math.max(0, mom - TRAITS[f.cur].decay * bm(f.cur).slow * dt);                       // momentum drains when you stop clicking
     let made = 0;
@@ -827,10 +788,6 @@ FE.module(function (FE) {
       if (fl.use > 0 && e.gems > 0) { const use = Math.min(fl.use * dt, e.gems); e.gems -= use; const out = use * REFINE.ratio * REFINE.gain * TRAITS[k].cat; e.count += out; made += out; }
     });
     MODS.onGain(made);
-    if (l3Open() && !f.l3seen && !FE.modalOpen && !(FE.combat && FE.combat.active)) {
-      f.l3seen = true; FE.save();
-      FE.toast('Above the army, the sky has opened: layer 3. The old stars are waiting.', 6400);
-    }
   }, 100);
   requestAnimationFrame(frame);
 });

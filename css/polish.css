@@ -18,12 +18,11 @@
 #tipbox .t-dim { color: #8d9bc4; } #tipbox .t-good { color: #9fe8c0; } #tipbox .t-bad { color: #ff9f94; } #tipbox .t-gold { color: #ffd36b; }
 
 /* a build card shows its name, its price and its fusion dots; what it does is hover info */
-#pageF .card, #page1 .card { min-height: 0; padding: 9px 8px; }
-#page1 .card-note { display: none; }
+#pageF .card { min-height: 0; padding: 9px 8px; }
 .fuse-dots { letter-spacing: .14em; color: var(--c, #aebcff); opacity: .9; }
 /* the stores: one line of detail for the element you are on; the rest is hover info */
-#pageF .s-more .s-line + .s-line, #page1 .s-more .s-line + .s-line { display: none; }
-#pageF .s-row, #page1 .s-row, .crystal, .echo-total { cursor: default; }
+#pageF .s-more .s-line + .s-line { display: none; }
+#pageF .s-row, .crystal, .echo-total { cursor: default; }
 
 /* ---------- 2. the slow start ---------- */
 .ob-hide { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }

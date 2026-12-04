@@ -57,9 +57,9 @@ FE.module(function (FE) {
   const css = document.createElement('style');
   css.textContent = `
 #pageR{background:#010208;color:#e9eefc;transform:translateX(100%)}
-#pages[data-view="1"] #pageR{transform:translate(100%,200%)}#pages[data-view="2"] #pageR{transform:translate(100%,100%)}#pages[data-view="3"] #pageR{transform:translateY(100%)}
+#pages[data-view="2"] #pageR{transform:translate(100%,100%)}#pages[data-view="3"] #pageR{transform:translateY(100%)}
 #pages[data-view="4"] #pageR{transform:translateX(200%)}#pages[data-view="5"] #pageR{transform:none}
-#pages[data-view="5"] #page2{transform:translate(-100%,-100%)}#pages[data-view="5"] #pageF{transform:translateX(-100%)}#pages[data-view="5"] #page1{transform:translate(-100%,-200%)}#pages[data-view="5"] #page3{transform:translateY(-100%)}
+#pages[data-view="5"] #page2{transform:translate(-100%,-100%)}#pages[data-view="5"] #pageF{transform:translateX(-100%)}#pages[data-view="5"] #page3{transform:translateY(-100%)}
 #rs-cv{position:absolute;inset:0;width:100%;height:100%}
 .rs-top{position:absolute;left:28px;right:28px;top:16px;z-index:2}
 .rs-top h2{margin:0 0 8px;font-weight:normal;font-size:1.4em;letter-spacing:.06em;display:flex;align-items:baseline;gap:14px}.rs-top h2 span{font-size:.7em;color:#aab4d8}

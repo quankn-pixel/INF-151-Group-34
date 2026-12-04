@@ -26,10 +26,15 @@ Or open `index.html` in a browser. No build step and no server needed.
      layers stay locked until their map is beaten.
    The army tab shows every unit as a light. Golems pull the lights toward them, and the primordial pulls everything into
    orbit around it.
-   - **Left of layer 1: the building map** (the left arrow, or the Buildings button on layer 1, left side). Essence from your elemental nexus buys buildings. Drag
-     them from the inventory onto the map. A nexus of another element opens that element on layer 1. Each element has a
-     Trial Ground that opens its own mini-game. Totems, amplifiers, spawning wells, healing springs and war banners do the
-     rest. Buildings of two elements placed side by side make a synergy.
+   - **Left of layer 1: the building map** (the left arrow, or the Buildings button on layer 1, left side). Essence from
+     your elemental nexus buys buildings. Drag them from the inventory onto the map. The shop shows one square frame per
+     building, two to a row, in tiers you can fold; under each frame are its price and its element, and the pointer on it
+     shows what it does. Every building has one fixed element, and you can only buy it once you own that element's nexus.
+     A nexus of another element also opens that element on layer 1. Tier 1 is the neutral Attunement Stone: it multiplies
+     the element of every building it touches. Tier 2 holds the four nexuses, the Conduit Pylon and Amplifier (air), the
+     Healing Spring and Rhythm Drum (water), the Resonance Totem (earth), and the Great Foundry and War Banner (fire). Each
+     building has its own synergy, and a synergy only works when the buildings touch (they share an edge; a corner is not
+     enough). Two nexuses that touch both make more essence (Confluence).
    - **Right of layer 1: the world** (click the mini-map in the top left corner, or press the right arrow). The bar fills slowly as each element
      progresses, at most 20% per element. The last 20% opens when the Settlement is taken. Under it is the whole planet:
      each battlefield is a plate of scorched, cracked land that comes back to life when its battle is won, and the living
@@ -73,11 +78,12 @@ old saves.
 - `game.html`: the game
 - `js/`: game code. `config.js` holds most tuning numbers and text. `forest.js` is layer 1, `army.js` and `tree.js`
   are layer 2, `combat.js` is the battlefield and the travel intro, `bigunits.js` draws the golems and primordials in battle, `endgame.js` is the story spine and the ending, `audio.js` is sound,
-  music and the settings dialog. `buildings.js` is the building map (left of the army), `restore.js` is the world page (right of
+  music and the settings dialog. `buildings.js` is the building map (left of layer 1; the buildings and their synergies are `TYPES`, `SYN` and `rule()`), `restore.js` is the world page (right of
   layer 1: the restoration bar, the planet and the list of battlefields), `planet.js` draws the planet for the world page
   and the mini-map (WebGL 2, with a slower CPU fallback; `game.html?cpu` tests the fallback), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`
   to change what appears when, and the hints), `worldmap.js` is the mini-map (the planet reads `FE.MAPS`, so a new map gets
   its own plate).
+- `js/panel.js`: the panel in the middle of the screen (quests, the mini-map, the win screen).
 - `css/style.css`, `css/space.css`: styles. `css/polish.css` is loaded last: hover info, hints, the mini-map, and the
   shared look of panels and buttons on every layer.
 - `audio/`: music and sound effects
