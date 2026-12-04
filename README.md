@@ -54,7 +54,7 @@ The footer has **settings.**: music and sound on/off with volume sliders, text s
 
 ## For the team: developer mode
 
-Open `game.html?dev`, then the settings menu, and press **TESTING ONLY** (players never see this button). It opens layer 2, gives 100 of every crystal and 2,000 essence (press it again for more), opens every element
+Open the settings menu and press **TESTING ONLY** (it is always shown for now; hide it again in `js/ui.js` before the final release). It opens layer 2, gives 100 of every crystal and 2,000 essence (press it again for more), opens every element
 and turns on the map arrows under Venture Forth, so you can pick any map by hand. The arrows stay on in that save.
 It also skips the slow start: every part of the screen opens at once, with no hints.
 `game.html?dev` shows the map arrows from the start, without pressing the button. In developer mode,
