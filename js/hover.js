@@ -154,9 +154,23 @@ FE.module(function (FE) {
     }, 'right');
     FE.tipFor('ub-' + id, () => {
       const u = FE.UNITS.find(x => x.id === id), st = FE.unitStats(id);
-      return `<b>${u.name}</b>Costs 1 ${id} crystal. You get ${u.per}.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS} time a second` + (FE.state.crystals[id] < 1 ? `<br><span class="t-bad">You have no ${id} crystals.</span>` : '');
+      return `<b>${u.name}</b>Costs 1 ${id} crystal. You get ${u.per}. Hold shift for 10 at once, ctrl for 100.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS} time a second` + (FE.state.crystals[id] < 1 ? `<br><span class="t-bad">You have no ${id} crystals.</span>` : '');
     }, 'left');
   });
+  FE.GOLEMS.forEach(g => {
+    FE.tipFor('gb-' + g.id, () => {
+      const st = FE.golemStats(g.id);
+      return `<b>${g.name}</b>Costs a golem core. Recycle it at any time to get the core back.<br>health ${st.hp} · ${g.heal ? `heals ${g.heal} to every unit near it` : `attack ${g.atk}`}${g.shield ? ` · dome ${g.shield}` : ''}, every ${g.every} s<br>If it falls: +${FE.GOLEM.dust} echoes, back in ${FE.minutes(FE.GOLEM.respawn)}.` + (FE.freeCores() ? '' : '<br><span class="t-bad">Every golem core is in use.</span>');
+    }, 'left');
+    FE.tipFor('gr-' + g.id, `<b>Recycle</b>The ${g.name} goes back into its core, and the core is free again. A golem that is on its way back keeps its timer.`, 'left');
+  });
+  FE.PRIMS.forEach(p => FE.tipFor('awk-' + p.id, () => FE.state.prim.el === p.id
+    ? `<b>Release</b>${p.name} leaves your army. You can awaken it again at any time.`
+    : `<b>${p.name}</b>health ${FE.fmt(p.hp)} · attack ${FE.fmt(p.atk)}, ${p.move}.<br>You only ever have one primordial${FE.state.prim.el ? ': this one takes the place of the one you have' : ''}.<br>If it falls: +${FE.fmt(FE.PRIM.dust)} echoes, back in ${FE.minutes(FE.PRIM.respawn)}.`, 'left'));
+  FE.tipFor('core-count', '<b>Golem cores</b>Each golem lives in a core. The Golem gives the first one; Golem Slot, in the Echoes tree, gives a second.', 'bottom');
+  FE.tipFor('tt-1', '<b>Tier 1</b>Specks: made from crystals. They are lost for good when they fall.', 'bottom');
+  FE.tipFor('tt-2', '<b>Tier 2: golems</b>Made with golem cores. A golem that falls comes back.', 'bottom');
+  FE.tipFor('tt-3', '<b>Tier 3: the primordial</b>One giant. It comes back after it falls.', 'bottom');
   FE.tipFor('echo-total', '<b>Echoes</b>A unit leaves an echo when it dies in combat, or when you abandon it with a retreat.<br>Spend echoes on the Echoes tab. Skills last for good.', 'bottom');
   FE.tipFor('l2t-stardust', '<b>Echoes</b>The skill tree. You pay for skills with echoes.', 'bottom');
   FE.tipFor('l2t-army', '<b>Army</b>Your crystals and the units you own. Each light is one unit.', 'bottom');

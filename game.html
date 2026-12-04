@@ -29,11 +29,29 @@
       </div>
     </div>
     <div class="l2-right">
-      <h2 class="tier-label">Tier 1 Units <span>(1 echo on death)</span></h2>
-      <div class="units" id="units"></div>
+      <!-- the unit menu: Tier 2 (golems) opens with The Golem, Tier 3 (the primordial) with Awaken the Primordial (army.js) -->
+      <div class="tier-tabs" id="tier-tabs" role="tablist" aria-label="unit tiers" hidden>
+        <button class="l2-tab active" id="tt-1" type="button" role="tab" aria-selected="true">Tier 1</button>
+        <button class="l2-tab" id="tt-2" type="button" role="tab" aria-selected="false" hidden>Tier 2</button>
+        <button class="l2-tab" id="tt-3" type="button" role="tab" aria-selected="false" hidden>Tier 3</button>
+      </div>
+      <div class="tier-pane" id="tp-1">
+        <h2 class="tier-label">Tier 1 Units <span>(1 echo on death)</span></h2>
+        <div class="units" id="units"></div>
+      </div>
+      <div class="tier-pane" id="tp-2" hidden>
+        <h2 class="tier-label"><span class="tl-main">Tier 2 Units <span>(20 echoes on death)</span></span><span class="cores" id="core-count"></span></h2>
+        <div class="units" id="golems"></div>
+        <p class="tier-note" id="golem-note"></p>
+      </div>
+      <div class="tier-pane" id="tp-3" hidden>
+        <h2 class="tier-label">Tier 3 Unit <span>(1,000 echoes on death)</span></h2>
+        <div class="units" id="prims"></div>
+        <p class="tier-note" id="prim-note"></p>
+      </div>
       <div class="venture">
         <button class="el wide" id="btn-venture" type="button" aria-describedby="venture-tip">Venture Forth</button>
-        <span class="tip" id="venture-tip" role="tooltip">All units are sent into combat. <b>Units killed in combat are lost for good</b>, but grant echoes when they die.</span>
+        <span class="tip" id="venture-tip" role="tooltip">All units are sent into combat. <b>Tier 1 units killed in combat are lost for good</b>, but grant echoes when they die. Golems and the primordial come back after a while.</span>
         <!-- TESTING ONLY: the arrows pick which map Venture Forth goes to (see FE.cycleTarget in army.js). Shown once TESTING ONLY is pressed in settings. -->
         <div class="target" id="tgt" hidden>
           <button class="arrow" id="tgt-prev" type="button" aria-label="Previous map">&#9664;&#xFE0E;</button>
@@ -142,8 +160,8 @@
       <span class="set-note hint-note">a short note when a new part of the game appears.</span>
     </div>
     <!-- TESTING ONLY: opens layer 2 with no animation, gives 100 of every crystal each press and turns on the map arrows under
-         Venture Forth (FE.testingUnlock in game.js). Delete this row before release. -->
-    <div class="set-row">
+         Venture Forth (FE.testingUnlock in game.js). Always shown for now (ui.js); hide it again before the final release. -->
+    <div class="set-row" id="testing-row" hidden>
       <span class="wide"><button class="link testing" id="testing-btn" type="button">TESTING ONLY</button>
         <span class="set-note">opens layer 2, gives 100 of every crystal, and lets you pick maps with the arrows under Venture Forth.</span></span>
     </div>
@@ -170,6 +188,7 @@
 <script src="js/effects.js"></script>
 <script src="js/army.js"></script>
 <script src="js/tree.js"></script>
+<script src="js/bigunits.js"></script>     <!-- how golems and primordials look in combat; before combat.js -->
 <script src="js/combat.js"></script>
 <script src="js/space.js"></script>
 <script src="js/exotic.js"></script>

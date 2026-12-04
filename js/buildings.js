@@ -185,9 +185,9 @@ FE.module(function (FE) {
     <aside class="bm-side" id="bm-side"></aside>
     <div class="bm-inv" id="bm-inv"></div>
     <div class="bm-pop" id="bm-pop" hidden></div>
-    <button class="side-nav right" id="bm-back" type="button">forest &#9654;</button>`;
+    <button class="side-nav right" id="bm-back" type="button">layer 1 &#9654;</button>`;
   $('pages').appendChild(page);
-  const go = document.createElement('button');                                   // on the forest page: the way to the buildings
+  const go = document.createElement('button');                                   // on layer 1 (the forest page), left, halfway down: the way to the buildings
   go.className = 'side-nav left'; go.id = 'bm-go'; go.type = 'button'; go.hidden = true; go.innerHTML = '&#9664; buildings';
   $('pageF').appendChild(go);
   go.addEventListener('click', () => FE.goto(4));
@@ -203,7 +203,7 @@ FE.module(function (FE) {
     page.inert = v !== 4; page.setAttribute('aria-hidden', String(v !== 4));
     if (v === 4) { fit(true); FE.render(); }
   };
-  // ← and → (and a sideways swipe) move between the buildings, the forest and the restoration page
+  // ← and → (and a sideways swipe) move between the buildings, layer 1 and the restoration page
   FE.sideNav = function (dir) {
     if (FE.modalOpen || FE.collapsing || (FE.combat && FE.combat.active)) return;
     const v = FE.view, R = !!FE.restore;
@@ -654,7 +654,7 @@ FE.module(function (FE) {
   const oldRender = FE.render;
   FE.render = function () {
     oldRender();
-    go.hidden = !open() || FE.view !== 0;
+    go.hidden = !open();                                                        // opens once a vessel has grown; it stays on layer 1 (and slides away with it)
     const gh = `&#9664; buildings${B().given ? ` <small style="color:#aab4d8">${FE.fmt(Math.floor(B().essence))} essence</small>` : ''}`;
     if (go._h !== gh) { go._h = gh; go.innerHTML = gh; }
     if (FE.view === 4) renderPage();
