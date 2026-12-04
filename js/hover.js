@@ -73,6 +73,15 @@ FE.module(function (FE) {
   }
   function hide() { clearTimeout(wait); clearTimeout(touchTimer); cur = curTarget = null; last = ''; box.hidden = true; }
   FE.hideTip = hide;
+  // the box at once, beside a rectangle (a point under the pointer, a row): for pages that follow the pointer themselves,
+  // like the planet on the world page. html '' hides it.
+  FE.tipAt = function (h, rect, side) {
+    if (cur) { clearTimeout(wait); cur = curTarget = null; }
+    if (!h) { box.hidden = true; last = ''; return; }
+    if (h !== last) { last = h; box.innerHTML = h; }
+    if (box.hidden) { box.hidden = false; box.classList.remove('on'); void box.offsetWidth; box.classList.add('on'); }
+    FE.placeNear(box, { getBoundingClientRect: () => rect }, side);
+  };
 
   document.addEventListener('pointerover', e => {
     if (e.pointerType === 'touch') return;

@@ -1,5 +1,5 @@
-/* restore.js - layer 1, to the right of the forest: the restoration of the world. A glowing planet in the top right corner of the
- * forest page opens it (once a vessel has grown for the first time).
+/* restore.js - layer 1, to the right of the forest: the world page. The mini-map in the top left corner (worldmap.js), or the
+ * right arrow, opens it (once a vessel has grown for the first time).
  *
  * The bar at the top is the world's restoration. It fills by itself, very slowly. Each element fills its own part of it, at a
  * rate set by how far that element has come (SCORE: builds bought, vessels grown and put out, the largest vessel, its nexus and
@@ -7,11 +7,14 @@
  * The last 20% is locked until the settlement is taken (the Settlement battle cleared);
  * after that, each element may fill 5% more. When an element has filled its 20%, its nexus can be upgraded (buildings.js).
  *
- * Under the bar, a round window looks at the whole planet from space. It starts barren and comes to life with the elements:
+ * Under the bar is the whole planet (drawn by planet.js). Its land is split into plates, one per battlefield: a plate is
+ * scorched until its battle is won, then it comes back to life. The living land grows richer with the elements:
  *   earth  richer rock and soil, more relief        water  seas rise and turn blue
  *   fire   the ice caps melt back, warm highlands    air    an atmosphere, then clouds
  *   earth + water: forests. water + air: rain clouds. fire + air: auroras.
- * FE.restore: share(el) (0 .. 1.25 of the element's 20%), total() (0 .. 1), milestone(el).
+ * The list on the right names every battlefield and the forest below. Point at a battlefield in the list and the planet
+ * turns it to the front; point at a plate on the planet to read about it.
+ * FE.restore: share(el) (0 .. 1.25 of the element's 20%), total() (0 .. 1), milestone(el), levels().
  * Load after buildings.js and before onboard.js. */
 FE.module(function (FE) {
   const $ = FE.$, TAU = Math.PI * 2, IDS = FE.ELEMENTS.map(e => e.id), FOR = FE.forest;
@@ -46,7 +49,9 @@ FE.module(function (FE) {
   const total = () => IDS.reduce((n, k) => n + Math.min(share(k), cap()) * PART, 0);
   const milestone = k => share(k) >= 1;
   const danger = () => 1 + Math.floor(clamp(total() / (PART * IDS.length), 0, 1) * 9);
-  FE.restore = { share, total, milestone, danger, score, rateOf };
+  // levels: how alive the planet is in each element, 0 .. 1 (an element's full 25% is 1)
+  const levels = () => Object.fromEntries(IDS.map(k => [k, clamp(Math.min(share(k), cap()) / (1 + BONUS / PART), 0, 1)]));
+  FE.restore = { share, total, milestone, danger, score, rateOf, levels };
 
   // ---------------------------------------------------------------- page and styles
   const css = document.createElement('style');
@@ -56,7 +61,7 @@ FE.module(function (FE) {
 #pages[data-view="4"] #pageR{transform:translateX(200%)}#pages[data-view="5"] #pageR{transform:none}
 #pages[data-view="5"] #page2{transform:translate(-100%,-100%)}#pages[data-view="5"] #pageF{transform:translateX(-100%)}#pages[data-view="5"] #page1{transform:translate(-100%,-200%)}#pages[data-view="5"] #page3{transform:translateY(-100%)}
 #rs-cv{position:absolute;inset:0;width:100%;height:100%}
-.rs-top{position:absolute;left:140px;right:90px;top:16px;z-index:2}
+.rs-top{position:absolute;left:28px;right:28px;top:16px;z-index:2}
 .rs-top h2{margin:0 0 8px;font-weight:normal;font-size:1.4em;letter-spacing:.06em;display:flex;align-items:baseline;gap:14px}.rs-top h2 span{font-size:.7em;color:#aab4d8}
 .rs-bar{position:relative;height:22px;border:1px solid rgba(190,205,255,.55);border-radius:11px;overflow:hidden;background:rgba(8,12,30,.7);box-shadow:0 0 22px -8px rgba(150,175,255,.8)}
 .rs-bar i{position:absolute;top:0;bottom:0;transition:width .8s ease,left .8s ease}
@@ -65,27 +70,29 @@ FE.module(function (FE) {
 .rs-els{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;font-size:.88em;color:#aab4d8}
 .rs-els span b{font-weight:normal;color:var(--c)}.rs-els span.full b::after{content:" \\2713"}
 .rs-info{position:absolute;left:24px;bottom:52px;z-index:2;max-width:min(26em,40vw);font-size:.88em;line-height:1.45;color:#aab4d8;text-shadow:0 0 8px #000}
-#rs-go{position:absolute;right:16px;top:12px;z-index:7;width:58px;height:58px;padding:0;border:0;border-radius:50%;cursor:pointer;background:transparent}
-#rs-go canvas{width:100%;height:100%;display:block;border-radius:50%;pointer-events:none}
-#rs-go::after{content:attr(data-pct);position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);font-size:.72em;color:#cdd7f5;white-space:nowrap;text-shadow:0 0 6px #000}
-#rs-go:focus-visible{outline:2px solid #fff;outline-offset:3px}
-body[data-view="0"] #sc-btn{right:92px}
-@media (max-width:860px){.rs-top{left:84px;right:14px}.rs-info{max-width:none;right:60px}}`;
+.rs-list{position:absolute;right:24px;top:150px;bottom:56px;z-index:2;width:17em;overflow:auto;padding:14px 10px 12px;box-sizing:border-box;font-size:.88em;
+  border:1px solid rgba(190,205,255,.18);border-radius:12px;background:linear-gradient(180deg,rgba(10,14,32,.78),rgba(4,6,16,.78));box-shadow:0 0 30px -14px rgba(150,175,255,.6);scrollbar-width:thin}
+.rs-list h4{margin:14px 8px 6px;font-weight:normal;font-size:.8em;letter-spacing:.14em;text-transform:uppercase;color:#8d9bc4;display:flex;justify-content:space-between}
+.rs-list h4:first-child{margin-top:0}.rs-list h4 span{letter-spacing:.04em;color:#cdd7f5}
+.rs-row{display:grid;grid-template-columns:1.6em minmax(0,1fr);gap:6px;align-items:center;padding:4px 8px;border-radius:6px;color:#7d89b0;cursor:default;line-height:1.3}
+.rs-row:hover,.rs-row.hl{background:rgba(190,205,255,.1);color:#e9eefc}
+.rs-row i{font-style:normal;font-size:.78em;text-align:right;color:#5d6890;font-variant-numeric:tabular-nums}
+.rs-row.on{color:#d8e0f6}.rs-row.on i{color:#9fe8c0}
+.rs-row.next{color:#ffe6a8}.rs-row.next i{color:#ffd36b}
+.rs-row b{font-weight:normal}.rs-row em{font-style:normal;font-size:.82em;color:#8d9bc4;display:block}
+.rs-row.el i{width:.55em;height:.55em;border-radius:50%;justify-self:end;margin-right:.3em;background:var(--c);box-shadow:0 0 6px var(--c);opacity:.35}.rs-row.el.on i{opacity:1}
+@media (max-width:860px){.rs-top{left:14px;right:14px}.rs-info{max-width:none;right:60px}.rs-list{display:none}}`;
   document.head.appendChild(css);
 
   const page = document.createElement('section');
   page.className = 'page'; page.id = 'pageR'; page.setAttribute('aria-label', 'the restoration of the world'); page.setAttribute('aria-hidden', 'true'); page.inert = true;
   page.innerHTML = `<canvas id="rs-cv" aria-hidden="true"></canvas>
     <header class="rs-top"><h2>The World, Restored <span id="rs-pct"></span></h2><div class="rs-bar" id="rs-bar"></div><div class="rs-els" id="rs-els"></div></header>
+    <aside class="rs-list" id="rs-list" aria-label="the battlefields"></aside>
     <p class="rs-info" id="rs-info"></p>
     <button class="side-nav left" id="rs-back" type="button">&#9664; layer 1</button>`;
   $('pages').appendChild(page);
-  const btn = document.createElement('button');                                  // the glowing planet on the army page
-  btn.id = 'rs-go'; btn.type = 'button'; btn.setAttribute('aria-label', 'the restoration of the world'); btn.innerHTML = '<canvas width="116" height="116"></canvas>';
-  $('pageF').appendChild(btn);                                                   // top right of layer 1
-  btn.addEventListener('click', () => FE.goto(5));
   $('rs-back').addEventListener('click', () => FE.goto(0));
-  if (FE.tip) FE.tip(btn, () => `<b>The world</b>${(total() * 100).toFixed(2)}% restored.<br><span class="t-dim">See the planet you are bringing back to life, and how much each element has done.</span>`, 'left');
 
   const unlocked = () => !!(FE.bld && FE.bld.open());
   const oldGoto = FE.goto;
@@ -117,6 +124,7 @@ body[data-view="0"] #sc-btn{right:92px}
     const info = (parts.length ? `The planet stirs: ${parts.join(', ')}.` : 'The planet is barren, dry and cold. Nothing lives on it yet.')
       + (won() ? ' The settlement is taken: each element may now fill 5% more.' : ' The last 20% opens when the settlement is taken.');
     if ($('rs-info').textContent !== info) $('rs-info').textContent = info;
+    renderList();
   }
   if (FE.tip) FE.tip($('rs-els'), (el, t) => {
     const s = t.closest && t.closest('[data-el]'); if (!s) return '';
@@ -126,141 +134,96 @@ body[data-view="0"] #sc-btn{right:92px}
       + (milestone(k) ? '<br><span class="t-good">Its 20% is filled: its nexus can be upgraded.</span>' : `<br><span class="t-dim">At 20%, the ${k} nexus can be upgraded.</span>`);
   }, 'bottom');
 
-  // ---------------------------------------------------------------- the planet
-  // levels: how alive the planet is in each element, 0 .. 1 (an element's full 25% is 1)
-  const levels = () => Object.fromEntries(IDS.map(k => [k, clamp(Math.min(share(k), cap()) / (1 + BONUS / PART), 0, 1)]));
-  // the surface, as maps of height, moisture and cloud (value noise, made once)
-  const TW = 384, TH = 192, NOISE = (() => {                                   // 3D value noise, so the sphere has no seam and no stretch
-    const smooth = t => t * t * (3 - 2 * t);
-    const h = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
-    const v = (x, y, z) => {
-      const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = smooth(x - xi), yf = smooth(y - yi), zf = smooth(z - zi);
-      const l = (a, b, t) => a + (b - a) * t, c = (i, j, k) => h(xi + i, yi + j, zi + k);
-      return l(l(l(c(0, 0, 0), c(1, 0, 0), xf), l(c(0, 1, 0), c(1, 1, 0), xf), yf), l(l(c(0, 0, 1), c(1, 0, 1), xf), l(c(0, 1, 1), c(1, 1, 1), xf), yf), zf);
-    };
-    return (x, y, z, oct) => { let s = 0, amp = 1, f = 1, n = 0; for (let o = 0; o < oct; o++) { s += v(x * f + o * 17, y * f, z * f) * amp; n += amp; amp *= .5; f *= 2; } return s / n; };
-  })();
-  const HGT = new Float32Array(TW * TH), WET = new Float32Array(TW * TH), CLD = new Float32Array(TW * TH);
-  for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
-    // the point on the sphere for this spot of the map
-    const lat = (y / (TH - 1) - .5) * Math.PI, lon = x / TW * TAU, px = Math.cos(lat) * Math.cos(lon), py = Math.sin(lat), pz = Math.cos(lat) * Math.sin(lon);
-    const i = y * TW + x;
-    HGT[i] = NOISE(px * 2.2 + 10, py * 2.2 + 10, pz * 2.2 + 10, 5);
-    WET[i] = NOISE(px * 2.8 + 40, py * 2.8 + 40, pz * 2.8 + 40, 3);
-    CLD[i] = NOISE(px * 3.5 + 70, py * 7 + 70, pz * 3.5 + 70, 4);                 // clouds are stretched along the winds
+  // ---------------------------------------------------------------- the list: every battlefield, the forest below, the heart
+  const PL = FE.planet, list = $('rs-list');
+  let listSig = '', hl = -1, hlFrom = '';                                       // hl: the plate lit up, and whether the list or the planet chose it
+  function renderList() {
+    if (!FE.world) return;
+    const W = FE.world, n = FE.MAPS.length, core = FE.state.core || {};
+    const maps = FE.MAPS.map((m, i) => { const a = W.mapInfo(i); return `<div class="rs-row ${a.on ? 'on' : a.next ? 'next' : ''}${hl === i ? ' hl' : ''}" data-i="${i}"><i>${a.on ? '&#10003;' : i + 1}</i><b>${m.name}</b></div>`; }).join('');
+    const els = IDS.map(k => { const a = W.elInfo(k); return `<div class="rs-row el ${a.on ? 'on' : ''}" data-el="${k}" style="--c:${FE.PAL[k].glow}"><i></i><span><b>${a.name}</b><em>${a.state}</em></span></div>`; }).join('');
+    const html = `<h4>Battlefields <span>${W.cleared()} / ${n}</span></h4>${maps}<h4>The forest below</h4>${els}`
+      + `<h4>The heart of the world</h4><div class="rs-row ${core.ended ? 'on' : ''}" data-heart="1"><i>${core.ended ? '&#10003;' : '&middot;'}</i><span><b>${core.ended ? 'Freed' : 'Lost'}</b><em>${core.ended ? 'It beats again.' : 'Clear every battle to free it.'}</em></span></div>`;
+    if (html !== listSig) { listSig = html; list.innerHTML = html; }
   }
-  const COL = new Uint8ClampedArray(TW * TH * 3);
-  let colSig = '';
-  function paintSurface(L) {                                                    // colours from the levels (only when they change)
-    const sig = IDS.map(k => L[k].toFixed(3)).join(); if (sig === colSig) return; colSig = sig;
-    const { fire: f, water: w, earth: e, air: a } = L, sea = .28 + .26 * w, ice = .5 + .42 * f, green = Math.sqrt(e * w);
-    const dryLand = [92, 88, 84], richLow = [118, 84, 52], richHigh = [150, 128, 104], forest = [38, 96, 52], deepSea = [18, 52, 120], murky = [60, 58, 54], shallow = [40, 150, 170];
-    for (let y = 0; y < TH; y++) {
-      const lat = Math.abs(y / (TH - 1) * 2 - 1);
-      for (let x = 0; x < TW; x++) {
-        const i = y * TW + x, h = HGT[i], m = WET[i];
-        let c;
-        if (h < sea && w > .02) {                                               // the sea: murky puddles at first, then deep blue; warm and bright by the coast with fire
-          const d = clamp((sea - h) / .2, 0, 1);
-          c = mix(mix(murky, deepSea, clamp(w * 1.3, 0, 1)), [10, 30, 80], d * w);
-          if (d < .25) c = mix(c, shallow, (1 - d / .25) * .5 * w * (.4 + .6 * f));
-        } else {
-          const hi = clamp((h - sea) / .35, 0, 1);
-          c = mix(dryLand, mix(richLow, richHigh, hi), clamp(e * 1.2, 0, 1));    // earth: rich soil and stone
-          c = mix(c, [c[0] * (.7 + .6 * hi), c[1] * (.7 + .6 * hi), c[2] * (.7 + .6 * hi)], .3 + .5 * e);   // relief
-          if (m > .5 - .25 * green && hi < .7) c = mix(c, forest, clamp((m - (.5 - .25 * green)) * 4, 0, 1) * clamp(green * 1.4, 0, 1));   // forests
-          if (hi > .55 && f > .2 && e > .2) c = mix(c, [176, 96, 60], .25 * Math.min(f, e));      // warm highlands
-          if (w < .05 && hi < .2) { const crack = Math.abs(Math.sin(x * .9 + y * 1.3) * Math.sin(y * .7 - x * .4)); if (crack < .08) c = mix(c, [40, 36, 34], .6); }   // dry cracked basins
-        }
-        if (lat > ice + (h - .5) * .2) c = mix(c, [232, 238, 246], .9);          // ice caps (fire melts them back)
-        COL[i * 3] = c[0]; COL[i * 3 + 1] = c[1]; COL[i * 3 + 2] = c[2];
-      }
-    }
+  // the info box: at once, beside the row or under the pointer (FE.tipAt), not after the shared box's pause
+  function rowTip(r) {
+    const W = FE.world; if (!r || !W) return '';
+    if (r.dataset.i) return W.tipHtml(W.mapInfo(+r.dataset.i));
+    if (r.dataset.el) return W.tipHtml(W.elInfo(r.dataset.el));
+    const core = FE.state.core || {};
+    return `<b>The heart of the world</b><span class="${core.ended ? 't-good' : 't-dim'}">${core.ended ? 'freed' : 'lost'}</span><br>Deep under the dead planet. It was lost when the world broke.`
+      + (core.ended ? '' : '<br><span class="t-dim">Clear every battle to free it.</span>');
   }
-  // the disc: worked out once per size. For every pixel: its row and column on the map, and how much light it gets.
-  let PN = 0, pix = null, img = null, pcv = null, pctx = null;
-  const TILT = .38, LIGHT = (() => { const v = [-.55, -.45, .7], l = Math.hypot(...v); return v.map(x => x / l); })();
-  function makeDisc(n) {
-    PN = n; pcv = document.createElement('canvas'); pcv.width = pcv.height = n; pctx = pcv.getContext('2d');
-    img = pctx.createImageData(n, n); pix = [];
-    const ct = Math.cos(TILT), st = Math.sin(TILT);
-    for (let py = 0; py < n; py++) for (let px = 0; px < n; px++) {
-      const nx = (px + .5) / n * 2 - 1, ny = (py + .5) / n * 2 - 1, r2 = nx * nx + ny * ny;
-      if (r2 > 1) continue;
-      const nz = Math.sqrt(1 - r2), y2 = ny * ct - nz * st, z2 = ny * st + nz * ct;
-      const lat = Math.asin(clamp(-y2, -1, 1)), lon = Math.atan2(nx, z2);
-      const light = clamp(nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2], 0, 1);
-      pix.push(py * n + px, Math.floor((lat / Math.PI + .5) * (TH - 1)), (lon / TAU + .5) * TW, .1 + .9 * light, clamp((1 - Math.sqrt(r2)) * n * .5, 0, 1), nz);
-    }
+  function overRow(e) {
+    const r = e.target.closest && e.target.closest('.rs-row');
+    const i = r && r.dataset.i ? +r.dataset.i : -1;
+    if (i !== hl || hlFrom !== 'list') { hl = i; hlFrom = 'list'; PL.face(i); }
+    tipSig = ''; FE.tipAt(rowTip(r), r ? r.getBoundingClientRect() : null, 'left');
   }
-  function paintPlanet(rot, L) {
-    const d = img.data, cl = clamp(L.air * .8 + L.water * .5 - .25, 0, .9), cr = rot * 1.25, sun = 1;
-    for (let i = 0; i < pix.length; i += 6) {
-      const p = pix[i], row = pix[i + 1], u = ((Math.floor(pix[i + 2] + rot) % TW) + TW) % TW, sh = pix[i + 3] * sun, edge = pix[i + 4];
-      const k = row * TW + u;
-      let r = COL[k * 3], g = COL[k * 3 + 1], b = COL[k * 3 + 2];
-      if (cl > 0) { const cu = ((Math.floor(pix[i + 2] + cr) % TW) + TW) % TW, cv = CLD[row * TW + cu], ca = clamp((cv - (.62 - cl * .3)) * 4, 0, 1) * cl; r = lerp(r, 245, ca); g = lerp(g, 248, ca); b = lerp(b, 252, ca); }
-      const rim = Math.pow(1 - pix[i + 5], 3) * L.air;                         // the atmosphere glows at the edge
-      const o = p * 4;
-      d[o] = r * sh + rim * 90; d[o + 1] = g * sh + rim * 150; d[o + 2] = b * sh + rim * 255; d[o + 3] = 255 * edge;
-    }
-    pctx.putImageData(img, 0, 0);
-  }
+  list.addEventListener('pointerover', overRow); list.addEventListener('pointermove', overRow);     // (over: the first move into the list may not come at once)
+  list.addEventListener('pointerleave', () => { if (hlFrom === 'list') { hl = -1; hlFrom = ''; PL.face(-1); } FE.tipAt(''); });
 
   // ---------------------------------------------------------------- one frame
   const cv = $('rs-cv'), ctx = cv.getContext('2d');
-  let W = 0, H = 0, dpr = 1, rot = 0, T = 0, last = performance.now(), bg = null;
+  let W = 0, H = 0, dpr = 1, T = 0, last = performance.now(), bg = null, disc = null, geo = null;
   function makeBg() {
     bg = document.createElement('canvas'); bg.width = Math.round(W * dpr); bg.height = Math.round(H * dpr);
     const c = bg.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.fillStyle = '#010208'; c.fillRect(0, 0, W, H);
-    for (let i = 0; i < 500; i++) { const z = .5 + 1.5 * Math.pow(hs(i, 4), 4); c.fillStyle = `rgba(255,255,255,${.15 + .6 * hs(i, 3)})`; c.fillRect(hs(i, 1) * W, hs(i, 2) * H, z, z); }
+    let g = c.createRadialGradient(W * .05, H * .02, 0, W * .05, H * .02, Math.max(W, H) * .9);      // the far sun, up and to the left
+    g.addColorStop(0, 'rgba(255,236,200,.08)'); g.addColorStop(.4, 'rgba(120,140,220,.035)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    for (let i = 0; i < 700; i++) { const z = .5 + 1.4 * Math.pow(hs(i, 4), 5); c.fillStyle = `rgba(${215 + 40 * hs(i, 6) | 0},${222 + 30 * hs(i, 7) | 0},255,${.1 + .55 * Math.pow(hs(i, 3), 2)})`; c.fillRect(hs(i, 1) * W, hs(i, 2) * H, z, z); }
   }
+  // where the planet sits: left of the list, under the bar, as large as the page allows
+  function place() {
+    const lw = list.offsetParent ? list.offsetWidth + 48 : 0, top = 140, area = W - lw;
+    const r = Math.max(70, Math.min(area * .4, (H - top - 60) / 2));
+    return { x: area / 2 + (lw ? 12 : 0), y: top + (H - top - 30) / 2, r };
+  }
+  // the plate under the pointer: worked out again every frame, because the planet turns under a still pointer
+  let ptr = null, tipSig = '';
+  const onPtr = e => { ptr = { x: e.clientX, y: e.clientY }; };
+  cv.addEventListener('pointerover', onPtr); cv.addEventListener('pointermove', onPtr);
+  cv.addEventListener('pointerleave', () => { ptr = null; if (hlFrom === 'planet') { hl = -1; hlFrom = ''; renderList(); } if (tipSig) { tipSig = ''; FE.tipAt(''); } });   // (only its own box: the list may have opened one already)
+  function pick() {
+    if (!ptr || !geo || hlFrom === 'list') return;
+    const b = cv.getBoundingClientRect(), i = PL.plateAt((ptr.x - b.left - geo.x) / geo.r, (ptr.y - b.top - geo.y) / geo.r);
+    if (i !== hl) { hl = i; hlFrom = i >= 0 ? 'planet' : ''; renderList(); }
+    const h = i >= 0 && FE.world ? FE.world.tipHtml(FE.world.mapInfo(i)) : '', sig = h + ptr.x + ',' + ptr.y;
+    if (sig !== tipSig) { tipSig = sig; FE.tipAt(h, { left: ptr.x + 16, right: ptr.x + 16, top: ptr.y - 8, bottom: ptr.y + 8, width: 0, height: 16 }, 'right'); }
+  }
+
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(.05, (now - last) / 1000); last = now;
-    if (FE.view !== 5 || document.hidden) { drawIcon(dt); return; }
-    T += dt; rot += dt * 3.2;
+    if (FE.view !== 5 || document.hidden) return;
+    T += dt; PL.step(dt);
     const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
     if (w !== W || h !== H) { W = w; H = h; dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); bg = null; }
     if (!bg) makeBg();
     const c = ctx, L = levels();
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.drawImage(bg, 0, 0, W, H);
-    // the orb: a round window, below the bar, as large as the page allows
-    const top = 130, ox = W / 2, oy = top + (H - top - 40) / 2, OR = Math.max(80, Math.min(W * .4, (H - top - 50) / 2));
-    c.save(); c.beginPath(); c.arc(ox, oy, OR, 0, TAU); c.clip();
-    c.fillStyle = '#000005'; c.fillRect(ox - OR, oy - OR, OR * 2, OR * 2);
-    for (let i = 0; i < 160; i++) { const sx = ox + (hs(i, 11) * 2 - 1) * OR, sy = oy + (hs(i, 12) * 2 - 1) * OR; c.fillStyle = `rgba(255,255,255,${(.15 + .5 * hs(i, 13)) * .3})`; c.fillRect(sx, sy, 1.2, 1.2); }
-    const pr = OR * .86, px = ox, py = oy;
-    const n = Math.min(260, Math.max(120, Math.round(pr * 2 * Math.min(dpr, 1.25) / 20) * 20));      // (in steps, so a resize does not remake the disc every frame)
-    if (n !== PN) makeDisc(n);
-    paintSurface(L); paintPlanet(rot, L);
-    c.globalCompositeOperation = 'lighter';                                      // the air's glow round the planet
-    if (L.air > .02) { const g = c.createRadialGradient(px, py, pr * .95, px, py, pr * 1.18); g.addColorStop(0, `rgba(110,170,255,${.45 * L.air})`); g.addColorStop(1, 'rgba(110,170,255,0)'); c.fillStyle = g; c.beginPath(); c.arc(px, py, pr * 1.2, 0, TAU); c.fill(); }
-    if (L.air > .3 && L.fire > .3) { c.strokeStyle = `rgba(120,255,180,${.18 * Math.min(L.air, L.fire) * (.6 + .4 * Math.sin(T * 1.3))})`; c.lineWidth = pr * .04; c.beginPath(); c.ellipse(px - pr * .05, py - pr * .62, pr * .45, pr * .12, -.3, Math.PI * 1.05, Math.PI * 1.95); c.stroke(); }   // auroras
+    geo = place(); pick();
+    const { x: px, y: py, r: pr } = geo;
+    const n = Math.min(1600, Math.max(160, Math.round(pr * 2 * dpr / 40) * 40));      // full sharpness (in steps, so a resize does not remake the disc every frame)
+    if (!disc || disc.n !== n) disc = PL.disc(n);
+    // the air's glow and a faint halo behind the planet
+    c.globalCompositeOperation = 'lighter';
+    let g = c.createRadialGradient(px, py, pr * .96, px, py, pr * 1.22);
+    g.addColorStop(0, `rgba(110,165,255,${.1 + .4 * L.air})`); g.addColorStop(1, 'rgba(110,165,255,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(px, py, pr * 1.25, 0, TAU); c.fill();
     c.globalCompositeOperation = 'source-over';
-    c.imageSmoothingEnabled = true; c.drawImage(pcv, px - pr, py - pr, pr * 2, pr * 2);
-    c.restore();
-    // the glass of the orb
-    c.lineWidth = 3; c.strokeStyle = 'rgba(190,205,255,.55)'; c.beginPath(); c.arc(ox, oy, OR, 0, TAU); c.stroke();
-    let g = c.createRadialGradient(ox - OR * .45, oy - OR * .5, 0, ox - OR * .45, oy - OR * .5, OR * .9); g.addColorStop(0, 'rgba(255,255,255,.1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = g; c.beginPath(); c.arc(ox, oy, OR, 0, TAU); c.fill();
-    g = c.createRadialGradient(ox, oy, OR * .8, ox, oy, OR * 1.12); g.addColorStop(0, 'rgba(150,175,255,0)'); g.addColorStop(.75, 'rgba(150,175,255,.14)'); g.addColorStop(1, 'rgba(150,175,255,0)');
-    c.fillStyle = g; c.beginPath(); c.arc(ox, oy, OR * 1.12, 0, TAU); c.fill();
-  }
-  // the small planet on the army page glows and turns
-  const icv = btn.firstChild, ictx = icv.getContext('2d');
-  let iT = 0;
-  function drawIcon(dt) {
-    if (btn.hidden) return;
-    iT += dt;
-    const c = ictx, L = levels(), s = 116, r = 30, pu = .5 + .5 * Math.sin(iT * 2);
-    c.clearRect(0, 0, s, s);
-    let g = c.createRadialGradient(58, 58, r * .8, 58, 58, 56); g.addColorStop(0, `rgba(150,190,255,${.5 + .25 * pu})`); g.addColorStop(1, 'rgba(150,190,255,0)'); c.fillStyle = g; c.fillRect(0, 0, s, s);
-    const land = mix([92, 88, 84], [70, 120, 70], Math.sqrt(L.earth * L.water)), sea = mix([60, 58, 54], [30, 80, 170], L.water);
-    g = c.createRadialGradient(46, 46, 4, 58, 58, r); g.addColorStop(0, `rgb(${land.map(Math.round)})`); g.addColorStop(.7, `rgb(${sea.map(Math.round)})`); g.addColorStop(1, '#0a1020');
-    c.fillStyle = g; c.beginPath(); c.arc(58, 58, r, 0, TAU); c.fill();
-    c.strokeStyle = `rgba(200,220,255,${.6 + .3 * pu})`; c.lineWidth = 2; c.beginPath(); c.ellipse(58, 58, r * 1.5, r * .4, -.35, 0, TAU); c.stroke();
+    if (!PL.draw(c, disc, px, py, pr, { L, T, hl, next: FE.world ? FE.world.nextIdx() : -1 })) {
+      c.fillStyle = '#07080d'; c.beginPath(); c.arc(px, py, pr, 0, TAU); c.fill();
+    }
+    if (L.air > .3 && L.fire > .3) {                                             // auroras
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = `rgba(120,255,180,${.16 * Math.min(L.air, L.fire) * (.6 + .4 * Math.sin(T * 1.3))})`; c.lineWidth = pr * .035;
+      c.beginPath(); c.ellipse(px - pr * .05, py - pr * .66, pr * .42, pr * .1, -.3, Math.PI * 1.05, Math.PI * 1.95); c.stroke();
+      c.globalCompositeOperation = 'source-over';
+    }
   }
 
   // ---------------------------------------------------------------- always running: the bar fills
@@ -276,12 +239,8 @@ body[data-view="0"] #sc-btn{right:92px}
     });
     if (total() >= .999 && !r.told.whole) { r.told.whole = true; FE.toast('The world is whole again. Every element has done its part.', 8000); }
     if (FE.view === 5) renderTop();
-    const pct = `${(total() * 100).toFixed(1)}%`; if (btn.dataset.pct !== pct) btn.dataset.pct = pct;
   }, 1000);
   const oldRender = FE.render;
-  FE.render = function () {
-    oldRender();
-    btn.hidden = !unlocked();                                                   // opens once a vessel has grown; it stays on layer 1 (and slides away with it)
-  };
+  FE.render = function () { oldRender(); if (FE.view === 5) renderList(); };
   requestAnimationFrame(frame);
 });

@@ -30,9 +30,11 @@ Or open `index.html` in a browser. No build step and no server needed.
      them from the inventory onto the map. A nexus of another element opens that element on layer 1. Each element has a
      Trial Ground that opens its own mini-game. Totems, amplifiers, spawning wells, healing springs and war banners do the
      rest. Buildings of two elements placed side by side make a synergy.
-   - **Right of layer 1: the restoration** (the glowing planet in the top right of layer 1, or the right arrow). The bar fills slowly as each element
-     progresses, at most 20% per element. The last 20% opens when the Settlement is taken. The planet comes alive with the
-     elements.
+   - **Right of layer 1: the world** (click the mini-map in the top left corner, or press the right arrow). The bar fills slowly as each element
+     progresses, at most 20% per element. The last 20% opens when the Settlement is taken. Under it is the whole planet:
+     each battlefield is a plate of scorched, cracked land that comes back to life when its battle is won, and the living
+     land grows richer with the elements. The list on the right names every battlefield; point at one and the planet
+     turns it to the front. The next battle has a gold edge.
 3. **Combat.** Units fight on their own. The maps are Breach the Surface, The Surface 1/3 to 3/3, Outpost, then placeholder maps (Dead Winds, Desolate Seas, Shattered Mountains,
    Extinct Caldera, The Golem, Settlement, The Shoreline, The Army, The City, The Mountain Pass, The Temple, Wrath of the Dread Gods,
    Awaken the Primordial and The Last Bastion). On a map with nothing to fight, your units simply walk to the right wall.
@@ -43,8 +45,8 @@ Or open `index.html` in a browser. No build step and no server needed.
    Bastion) ends the story: a few lines of story, then the win screen. There is no star core, galaxy or star path.
 
 A new game starts with only the vessel on screen. The other parts come in one at a time, each with a short hint. Put the
-pointer on a build, a store, a tab or a button to read what it does. The round map in the top left corner shows the
-broken world.
+pointer on a build, a store, a tab or a button to read what it does. The mini-map in the top left corner is a small view of
+the same planet; its ring shows what each element has restored.
 
 Keys: `a`, `w`, `e`, `f` build momentum on the element you are on, or switch to another open element. Up and down arrows
 move between layer 1 and the army; left and right arrows move between the buildings, the army and the restoration page.
@@ -71,10 +73,11 @@ old saves.
 - `game.html`: the game
 - `js/`: game code. `config.js` holds most tuning numbers and text. `forest.js` is layer 1, `army.js` and `tree.js`
   are layer 2, `combat.js` is the battlefield and the travel intro, `bigunits.js` draws the golems and primordials in battle, `endgame.js` is the story spine and the ending, `audio.js` is sound,
-  music and the settings dialog. `buildings.js` is the building map (left of the army), `restore.js` is the restoration bar and planet (right of the
-  army), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`
-  to change what appears when, and the hints), `worldmap.js` is the mini-map (it reads `FE.MAPS`, so a new map gets
-  its own piece).
+  music and the settings dialog. `buildings.js` is the building map (left of the army), `restore.js` is the world page (right of
+  layer 1: the restoration bar, the planet and the list of battlefields), `planet.js` draws the planet for the world page
+  and the mini-map (WebGL 2, with a slower CPU fallback; `game.html?cpu` tests the fallback), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`
+  to change what appears when, and the hints), `worldmap.js` is the mini-map (the planet reads `FE.MAPS`, so a new map gets
+  its own plate).
 - `css/style.css`, `css/space.css`: styles. `css/polish.css` is loaded last: hover info, hints, the mini-map, and the
   shared look of panels and buttons on every layer.
 - `audio/`: music and sound effects
