@@ -46,8 +46,17 @@ Or open `index.html` in a browser. No build step and no server needed.
      world. The list on the right names every battlefield; point at one and the planet turns it to the front. The next
      battle has a gold edge.
 3. **Combat.** Units fight on their own. The maps are Breach the Surface, The Surface 1/3 to 3/3, Outpost, then placeholder maps (Dead Winds, Desolate Seas, Shattered Mountains,
-   Extinct Caldera, The Golem, Settlement, The Shoreline, The Army, The City, The Mountain Pass, The Temple, Wrath of the Dread Gods,
-   Awaken the Primordial, The Last Bastion and The Core). On a map with nothing to fight, your units simply walk to the right wall.
+   Extinct Caldera, The Golem, Settlement, The Shoreline, The Army, The City), the canyon maps, then more placeholders
+   (Awaken the Primordial, The Last Bastion and The Core). On a map with nothing to fight, your units simply walk to the right wall.
+   - **The Mountain Pass:** a canyon about ten units wide. Units come in waves of at most ten, but faster. A storm temple on
+     the cliff (it cannot be reached) strikes the pass with lightning. A wall with archers, mages and a cannon holds the mouth.
+   - **The Temple:** a huge runic wall. While units stand in front of it, it pulses every 4 s for 1, 4, 9, 16... damage
+     (the count starts again after a whole pulse with nobody there).
+   - **Wrath of the Dread Gods:** the same canyon, the other way. A seal at the far end takes no damage: it breaks when 100
+     units have reached it (a golem or the primordial counts as 10). A unit that reaches it is safe and comes home, even if
+     the battle is lost. The ghost of Xeros the Sun-Starved throws dark spears at golems (20 to the first thing hit, 10 to
+     everything behind) and blight circles on the small units (3-4 damage after a short warning). Stone endures; the rest
+     needs healing or a shield.
    Every battle opens with a travel intro: the map's story is written out while your army travels there (click to
    continue, Escape to skip). Maps without a written story show `<placeholder>`. The Golem gives a golem core and Awaken
    the Primordial opens the primordials. Units that die are lost, but they leave echoes for the skill tree.
@@ -81,7 +90,7 @@ old saves.
 - `js/cutscene.js`: the intro story shown to new players (edit `SCENES` to change it)
 - `game.html`: the game
 - `js/`: game code. `config.js` holds most tuning numbers and text. `forest.js` is layer 1, `army.js` and `tree.js`
-  are layer 2, `combat.js` is the battlefield and the travel intro, `bigunits.js` draws the golems and primordials in battle, `endgame.js` is the story spine and the ending, `audio.js` is sound,
+  are layer 2, `combat.js` is the battlefield and the travel intro (canyons: `map.canyon`, `spawnCap`, `spawnGap`; cliff enemies: `scenery` in `FE.ENEMIES`; wall `pulse` and `seal`), `bigunits.js` draws the golems and primordials in battle, `endgame.js` is the story spine and the ending, `audio.js` is sound,
   music and the settings dialog. `buildings.js` is the building map (left of layer 1; the buildings and their synergies are `TYPES`, `SYN` and `rule()`), `restore.js` is the world page (right of
   layer 1: the restoration bar, the planet and the list of battlefields), `planet.js` draws the planet for the world page
   and the mini-map (WebGL 2, with a slower CPU fallback; `game.html?cpu` tests the fallback), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`

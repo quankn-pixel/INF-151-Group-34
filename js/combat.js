@@ -26,7 +26,7 @@ FE.module(function (FE) {
   const C = FE.combat = { active: false };
   if (FE.DEV) C.dbg = () => ({ units, enemies, roster, shots, target, T });     // developer mode only: lets a test read the field
   let cv, ctx, dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;          // canvas size, map units -> pixels
-  let map, roster, units, queue, waves, wi, enemies, target, parts, rings, bolts, lasers, orbs, shots = [], selected, swarm = { x: 0, y: 0 }, SPD = CFG.unitSpeed;
+  let map, roster, units, queue, waves, wi, enemies, target, parts, rings, bolts, lasers, orbs, shots = [], hz = [], selected, swarm = { x: 0, y: 0 }, SPD = CFG.unitSpeed;
   let T = 0, running = false, started = false, paused = false, modal = false, speedIdx = 0, spawnT = 0, over = false, endT = 0, dustGained = 0, armedAt = 0, last = performance.now();
   let arrows = [], tagSig = '', kills = {}, wallHit = {};                  // what this fight destroyed: enemies killed by kind, damage dealt to each wall
   const spr = {};
@@ -48,7 +48,8 @@ FE.module(function (FE) {
   // a wall is a thin curve across the whole height of the map. Its ends bend back toward the left, so it cups your units.
   const wallX = (e, y) => { const u = (y - map.height / 2) / (map.height / 2); return e.cx + (e.sgn || -1) * map.bow * u * u; };
   function makeWall(w, i) {
-    const e = { kind: 'wall', i, hp: w.hp, max: w.hp, atk: 0, cx: map.width * w.at, pts: [], flash: 0, dead: false, deadT: 0, thick: w.thick || 1, sgn: w.curve === 'right' ? 1 : -1, flag: !!w.flag, runes: !!w.runes, labelGap: w.labelGap || 0 };
+    const e = { kind: 'wall', i, hp: w.hp, max: w.hp, atk: 0, cx: map.width * w.at, pts: [], flash: 0, dead: false, deadT: 0, thick: w.thick || 1, sgn: w.curve === 'right' ? 1 : -1, flag: !!w.flag, runes: !!w.runes, labelGap: w.labelGap || 0,
+                pulse: w.pulse || null, pT: w.pulse ? w.pulse.every : 0, pN: 0, pIdle: 0, pFlash: 0, seal: w.seal || 0, sealN: 0 };
     for (let k = 0; k <= 32; k++) { const y = map.height * k / 32; e.pts.push([wallX(e, y), y]); }
     return e;
   }
@@ -75,6 +76,24 @@ FE.module(function (FE) {
     const dx = px - e.x, dy = py - e.y, d = Math.hypot(dx, dy) || 1;
     return { x: e.x + dx / d * e.r, y: e.y + dy / d * e.r, d: d - e.r };
   };
+
+  // ---------------------------------------------------------------- canyons, and enemies out of reach
+  // map.canyon: [[x, top, bottom], ...] in map units, x rising: the only passable ground, with rock above and below. Between two
+  // points the band is straight. Units, golems and walking enemies are kept inside it, and the waves come in through its mouth.
+  function band(x) {
+    const c = map && map.canyon; if (!c) return null;
+    if (x <= c[0][0]) return [c[0][1], c[0][2]];
+    for (let i = 1; i < c.length; i++) if (x <= c[i][0]) { const a = c[i - 1], b = c[i], t = (x - a[0]) / (b[0] - a[0] || 1); return [lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; }
+    const l = c[c.length - 1]; return [l[1], l[2]];
+  }
+  function keepIn(o, r) {
+    const b = band(o.x); if (!b) return;
+    const lo = b[0] + r, hi = b[1] - r;
+    if (o.y < lo) { o.y = lo; if (o.vy < 0) o.vy = 0; } else if (o.y > hi) { o.y = hi; if (o.vy > 0) o.vy = 0; }
+  }
+  // scenery: an enemy on the cliffs (t.scenery). It cannot be reached or hit, is never a target and does not count for the win;
+  // some of them attack (the storm temple, the ghost of Xeros: see sceneryAct)
+  const scenery = e => !!(e.t && e.t.scenery);
 
   // ---------------------------------------------------------------- what stays destroyed
   // state.mapProg[map id][enemy index] = { dead: 1 } or, for a wall, { hp }. Walls never heal, whatever died stays dead, and
@@ -107,7 +126,7 @@ FE.module(function (FE) {
 
   function begin(m) {
     map = m; C.active = true;
-    roster = []; units = []; queue = []; waves = []; wi = 0; parts = []; rings = []; bolts = []; lasers = []; arrows = []; orbs = []; shots = []; selected = null; target = null;
+    roster = []; units = []; queue = []; waves = []; wi = 0; parts = []; rings = []; bolts = []; lasers = []; arrows = []; orbs = []; shots = []; hz = []; selected = null; target = null;
     SPD = CFG.unitSpeed * FE.speedAura();                                          // Twister: every unit is 20% faster
     dustGained = 0; over = false; endT = 0; T = 0; spawnT = 0; kills = {}; wallHit = {};
     running = false; started = false; paused = false; modal = false; speedIdx = 0; tagSig = '';
@@ -131,7 +150,7 @@ FE.module(function (FE) {
     });
     queue = roster.slice().sort((a, b) => b.max - a.max || a.atk - b.atk);        // most health first, then least damage first
     // one wave (a column) per kind of unit, in that order; a kind with more units than fit in a column fills several
-    const cap = Math.max(1, Math.floor((map.height - 2) / CFG.colSpacing)), kinds = [];
+    const sb = band(CFG.spawnX), cap = map.spawnCap || Math.max(1, Math.floor(((sb ? sb[1] - sb[0] : map.height) - 2) / CFG.colSpacing)), kinds = [];   // (map.spawnCap: thin waves in a pass)
     const bigs = queue.filter(u => u.big);
     if (bigs.length) waves.push(bigs);                                              // golems and the primordial come first, in one column of their own
     queue.forEach(u => { if (u.big) return; let g = kinds.find(k => k.el === u.el); if (!g) kinds.push(g = { el: u.el, list: [] }); g.list.push(u); });
@@ -355,8 +374,11 @@ FE.module(function (FE) {
         C.active = false; ventureTo(idx + 1);                                // the survivors go straight on to the next map (the button only exists when there is one)
       };
     } else {
+      const safe = roster.filter(u => u.merged && !u.big);                    // units that passed into a seal are safe: they come home
+      safe.forEach(u => { s.units[u.el]++; });
       s.expedition = null; s.expStarted = false; FE.save(); FE.render();
-      const healer = roster.length ? '<p class="dim">The Water Golem cannot fight alone. It came home.</p>' : '';
+      const healer = safe.length ? `<p class="dim">${safe.length} unit${safe.length === 1 ? '' : 's'} inside the seal came home.</p>`
+        : roster.length ? '<p class="dim">The Water Golem cannot fight alone. It came home.</p>' : '';
       panel(`<h3>${roster.length ? 'Your army could not win' : 'Your army fell'}</h3><p>echoes gained: <span class="dust">${FE.fmt(dustGained)}</span>${FE.echoIcon}</p>${healer}
         ${report()}
         ${s.mapProg[map.id] ? '<p class="rep">what you destroyed stays destroyed.</p>' : ''}
@@ -443,6 +465,7 @@ FE.module(function (FE) {
   // an enemy takes damage from (fx, fy): a unit's hit, a golem's slam, a fireball
   function damage(e, dmg, el, fx, fy) {
     if (e.dead) return;
+    if (e.seal) { e.flash = Math.max(e.flash, .4); return; }                     // the seal cannot be hurt: only touch opens it (touchSeal)
     if (e.kind === 'wall') wallHit[e.i] = (wallHit[e.i] || 0) + Math.min(dmg, e.hp);
     e.hp -= dmg; e.flash = 1; e.aggroed = true;
     const q = surfacePoint(e, fx, fy);
@@ -565,7 +588,7 @@ FE.module(function (FE) {
         let n = 0, mx = 0, my = 0; for (const o of units) if (o !== u) { mx += o.x; my += o.y; n++; }
         let gx = u.x, gy = u.y;
         if (n) { gx = mx / n - 2.5; gy = my / n; }
-        else if (e) { const q = surfacePoint(e, u.x, u.y); if (q.d > 7) { gx = q.x; gy = q.y; } }        // alone: it walks up, but never fights
+        else if (e) { const q = surfacePoint(e, u.x, u.y); if (q.d > (e.seal ? 0 : 7)) { gx = q.x; gy = q.y; } }   // alone: it walks up, but never fights (a seal it walks right into)
         else if (noFoes) gx = u.x + 5;
         const gd = Math.hypot(gx - u.x, gy - u.y);
         if (gd > 1.2) { wx = (gx - u.x) / gd * spd; wy = (gy - u.y) / gd * spd; }
@@ -617,7 +640,7 @@ FE.module(function (FE) {
         if (dd < min) { u.x = e.x + dx / dd * min; u.y = e.y + dy / dd * min; }
       }
       if (wall) { const lim = wallX(wall, u.y) - u.size / 2 - .2; if (u.x > lim) { u.x = lim; if (u.vx > 0) u.vx = 0; } }
-      u.x = clamp(u.x, u.size / 2, map.width - u.size / 2); u.y = clamp(u.y, u.size / 2, map.height - u.size / 2);
+      u.x = clamp(u.x, u.size / 2, map.width - u.size / 2); u.y = clamp(u.y, u.size / 2, map.height - u.size / 2); keepIn(u, u.size / 2);
     }
   }
 
@@ -672,12 +695,95 @@ FE.module(function (FE) {
     if (!block) hurt(u, e.t.atk);
   }
 
+  // ---------------------------------------------------------------- what the cliffs throw (the canyon maps)
+  const VOID = '#a487ff';                                                 // the colour of Xeros's dark magic
+  // a zigzag of lightning between two points (the storm temple; the mage's zap draws its own)
+  function boltTo(sx, sy, tx, ty) {
+    const dx = tx - sx, dy = ty - sy, L = Math.hypot(dx, dy) || 1, n = Math.max(3, Math.round(L / 1.3)), nx = -dy / L, ny = dx / L, pts = [[sx, sy]];
+    for (let i = 1; i < n; i++) { const t = i / n, off = (i % 2 ? 1 : -1) * rand(.4, 1.1); pts.push([sx + dx * t + nx * off, sy + dy * t + ny * off]); }
+    pts.push([tx, ty]); bolts.push({ pts, age: 0, life: .8 });
+  }
+  const anyOf = list => list[Math.floor(Math.random() * list.length)];
+  function sceneryAct(e, dt) {
+    const t = e.t;
+    if (t.storm) {                                                        // the storm temple: lightning into the pass, with a little splash
+      e.cd -= dt;
+      if (e.cd > 0 || !units.length) return;
+      e.cd = t.every * rand(.8, 1.2); e.flash = 1;
+      const u = anyOf(units.filter(o => !o.big).concat(units.length < 4 ? units : [])) || units[0];
+      boltTo(e.x, e.y - e.r * 1.1, u.x, u.y);
+      const near = units.filter(o => o !== u && Math.hypot(o.x - u.x, o.y - u.y) < t.splash);
+      hurt(u, t.atk); near.forEach(o => hurt(o, t.atk / 2));
+      ring(u.x, u.y, ZAP, .5, .3, t.splash * 1.2); burst(u.x, u.y, ZAP, 12, 2, 9);
+    }
+    if (t.ghost) {                                                        // Xeros the Sun-Starved: dark spears at the golems, blight on the rest
+      e.cdA = (e.cdA ?? t.spearEvery * .5) - dt; e.cdB = (e.cdB ?? t.blightEvery * .5) - dt;
+      if (e.cdA <= 0) { e.cdA = t.spearEvery; const bigs = units.filter(o => o.big); if (bigs.length) spear(e, anyOf(bigs)); }
+      if (e.cdB <= 0) {
+        e.cdB = t.blightEvery * rand(.85, 1.15);
+        const smalls = units.filter(o => !o.big);
+        if (smalls.length) { const u = anyOf(smalls); hz.push({ kind: 'blight', x: u.x + rand(-1, 1), y: u.y + rand(-1, 1), r: t.blightR, age: 0, warn: t.blightWarn, life: t.blightWarn + .7, done: false }); e.flash = .6; }
+      }
+    }
+  }
+  // a dark spear from Xeros through a golem and on: 20 to the first thing it meets, 10 to everything behind it
+  function spear(e, tgt) {
+    const sx = e.x, sy = e.y + e.r * .4, dx = tgt.x - sx, dy = tgt.y - sy, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, far = L + 40;
+    const hit = [];
+    for (const u of units) {
+      const along = (u.x - sx) * ux + (u.y - sy) * uy, off = Math.abs((u.x - sx) * uy - (u.y - sy) * ux);
+      if (along > 0 && along < far && off < u.size / 2 + .35) hit.push([along, u]);
+    }
+    hit.sort((a, b) => a[0] - b[0]);
+    hit.forEach(([, u], i) => { hurt(u, i ? e.t.spearBehind : e.t.spearFirst); burst(u.x, u.y, VOID, i ? 5 : 12, 2, 8); });
+    hz.push({ kind: 'spear', x1: sx, y1: sy, x2: sx + ux * far, y2: sy + uy * far, age: 0, life: .9 });
+    e.flash = 1;
+  }
+  // blights land, and runic walls pulse: while units stand in front of one, every `every` seconds it hurts them all for
+  // n x n (1, 4, 9, 16...). When nobody has stood there for a whole pulse, the count starts again from 1.
+  function stepHazards(dt) {
+    for (const h of hz) {
+      h.age += dt;
+      if (h.kind === 'blight' && !h.done && h.age >= h.warn) {
+        h.done = true;
+        const near = units.filter(u => !u.big && Math.hypot(u.x - h.x, u.y - h.y) < h.r + u.size / 2);
+        near.forEach(u => hurt(u, Math.random() < .5 ? 3 : 4));
+        ring(h.x, h.y, VOID, .6, h.r * .3, h.r * 1.15); burst(h.x, h.y, VOID, 24, 3, 10);
+      }
+    }
+    hz = hz.filter(h => h.age < h.life);
+    for (const e of enemies) {
+      const p = e.pulse; if (!p || e.dead) continue;
+      e.pFlash = Math.max(0, e.pFlash - dt * 2);
+      const near = units.filter(u => surfaceDist(e, u.x, u.y) <= p.depth + u.size / 2);
+      if (!near.length) { e.pIdle += dt; if (e.pIdle >= p.every) { e.pN = 0; e.pT = p.every; } continue; }
+      e.pIdle = 0; e.pT -= dt;
+      if (e.pT > 0) continue;
+      e.pT += p.every; e.pN++; e.pFlash = 1; e.flash = 1;
+      const dmg = e.pN * e.pN;
+      near.forEach(u => hurt(u, dmg));
+      for (let k = 0; k < 6; k++) { const y = map.height * (k + .5) / 6; ring(wallX(e, y) - p.depth * .5, y, '#cdb8ff', .5, 1, p.depth * .7); }
+    }
+  }
+  // the seal at the end of the canyon (Wrath of the Dread Gods): a unit that reaches it passes into it and is safe (it comes
+  // home with the survivors); a golem or the primordial counts as ten. When `seal` units have passed in, it breaks.
+  function touchSeal(e) {
+    for (const u of units.slice()) {
+      if (nearest(e, u.x, u.y).d - u.size / 2 > CFG.range) continue;
+      units.splice(units.indexOf(u), 1); u.merged = true;
+      e.sealN += u.big ? 10 : 1; e.flash = 1;
+      ring(u.x, u.y, VOID, .45, .2, u.big ? 4 : 1.4); burst(u.x, u.y, FE.PAL[u.el].glow, u.big ? 20 : 5, 2, 7);
+      if (selected === u.id) selected = null;
+      if (e.sealN >= e.seal) { e.sealN = e.seal; e.hp = 0; breakWall(e); remember(e); break; }
+    }
+  }
+
   // a column of one kind of unit appears at once at the left edge
   function spawnWave(list) {
-    const n = list.length, H = map.height, gaps = list.map(u => Math.max(CFG.colSpacing, u.size * 1.15)), tot = gaps.reduce((a, b) => a + b, 0);
-    let at = H / 2 - tot / 2;
+    const n = list.length, sb = band(CFG.spawnX), mid = sb ? (sb[0] + sb[1]) / 2 : map.height / 2, gaps = list.map(u => Math.max(CFG.colSpacing, u.size * 1.15)), tot = gaps.reduce((a, b) => a + b, 0);
+    let at = mid - tot / 2;
     list.forEach((u, k) => {
-      u.spawned = true; u.x = CFG.spawnX + (u.big ? u.size / 2 : 0); u.y = u.big ? at + gaps[k] / 2 : H / 2 + (k - (n - 1) / 2) * CFG.colSpacing; at += gaps[k];
+      u.spawned = true; u.x = CFG.spawnX + (u.big ? u.size / 2 : 0); u.y = u.big ? at + gaps[k] / 2 : mid + (k - (n - 1) / 2) * CFG.colSpacing; at += gaps[k];
       u.vx = SPD * (u.speed || 1); u.vy = 0; if (!u.big) u.cd = rand(.2, 1); u.age = 0;
       units.push(u);
       ring(u.x, u.y, FE.PAL[u.el].glow, .35, .2, 1.5);
@@ -693,7 +799,7 @@ FE.module(function (FE) {
     let cx = 0, cy = 0; for (const u of units) { cx += u.x; cy += u.y; } cx /= units.length; cy /= units.length;
     swarm.x = cx; swarm.y = cy;
     let best = null, bd = Infinity;
-    for (const e of alive) { if (!reachable(e, wall)) continue; const d = surfaceDist(e, cx, cy); if (d < bd) { bd = d; best = e; } }
+    for (const e of alive) { if (scenery(e) || !reachable(e, wall)) continue; const d = surfaceDist(e, cx, cy); if (d < bd) { bd = d; best = e; } }
     if (target && !target.dead && reachable(target, wall) && target !== best && surfaceDist(target, cx, cy) <= bd + 3) best = target;
     target = best;
     // the side of the enemy the units like to stand on follows the swarm, but slowly, so they do not keep circling it
@@ -718,7 +824,7 @@ FE.module(function (FE) {
 
   function spawn(dt) {
     spawnT -= dt;
-    while (spawnT <= 0 && wi < waves.length) { spawnWave(waves[wi++]); spawnT += CFG.colGap; }
+    while (spawnT <= 0 && wi < waves.length) { spawnWave(waves[wi++]); spawnT += map.spawnGap || CFG.colGap; }   // (map.spawnGap: faster waves in a pass)
     if (wi >= waves.length) spawnT = 0;
   }
 
@@ -738,6 +844,7 @@ FE.module(function (FE) {
     for (const e of alive) {
       const t = e.t;
       if (e.kind === 'wall' || t.sleeps) continue;
+      if (t.scenery) { sceneryAct(e, dt); continue; }
       if (!t.cannon) e.cd = Math.max(0, e.cd - dt);                                  // (a cannon only charges while it has a target)
       e.thinkT -= dt;
       if (e.tgt && e.tgt.dead) e.tgt = null;
@@ -772,7 +879,7 @@ FE.module(function (FE) {
         if (over > 0) { const k = (o.t.sleeps || !o.t.speed ? 1 : .5) * over; e.x += dx / d * k; e.y += dy / d * k; }
       }
       for (const w of alive) if (w.kind === 'wall' && e.hx > w.cx) e.x = Math.max(e.x, wallX(w, e.y) + e.r + .1);
-      e.x = clamp(e.x, e.r, map.width - e.r); e.y = clamp(e.y, e.r, map.height - e.r);
+      e.x = clamp(e.x, e.r, map.width - e.r); e.y = clamp(e.y, e.r, map.height - e.r); keepIn(e, e.r);
     }
   }
 
@@ -796,8 +903,8 @@ FE.module(function (FE) {
     const alive = enemies.filter(e => !e.dead);
     const wall = alive.reduce((b, e) => e.kind === 'wall' && (!b || e.cx < b.cx) ? e : b, null);   // the first wall still standing stops everyone
     chooseTarget(alive, wall, dt);
-    const solid = alive.filter(e => e.kind !== 'wall');
-    const noFoes = !map.enemies.some(e => e.type !== 'wall');          // Breach the Surface, the empty maps and the wall-only maps
+    const solid = alive.filter(e => e.kind !== 'wall' && !scenery(e));
+    const noFoes = !map.enemies.some(e => e.type !== 'wall' && !(FE.ENEMIES[e.type] || {}).scenery);   // Breach the Surface, the empty maps and the wall-only maps
 
     // separation grid
     const grid = new Map(), G = CFG.sepDist * 1.2;                    // (the grid cell is as wide as the biggest unit needs)
@@ -856,16 +963,19 @@ FE.module(function (FE) {
         if (d < min) { u.x = e.x + dx / d * min; u.y = e.y + dy / d * min; const vn = (u.vx * dx + u.vy * dy) / d; if (vn < 0) { u.vx -= vn * dx / d; u.vy -= vn * dy / d; } }
       }
       if (wall) { const lim = wallX(wall, u.y) - .5; if (u.x > lim) { u.x = lim; if (u.vx > 0) u.vx = 0; } }
-      u.x = clamp(u.x, .5, map.width - .5); u.y = clamp(u.y, .5, map.height - .5);
+      u.x = clamp(u.x, .5, map.width - .5); u.y = clamp(u.y, .5, map.height - .5); keepIn(u, u.size / 2);
     }
 
     stepBig(dt, wall, solid, noFoes);
     stepShots(dt);
     enemiesAct(dt, alive, wall);
     stepArrows(dt);
+    if (wall && wall.seal) touchSeal(wall);
+    stepHazards(dt);
     for (const e of enemies) if (e.kind === 'cannon') { e.wheel += Math.atan2(Math.sin(e.face - e.lastFace), Math.cos(e.face - e.lastFace)); e.lastFace = e.face; }
 
-    if (!enemies.some(e => !e.dead)) { endT += dt; if (endT > 1.3) finish(true); }
+    if (!enemies.some(e => !e.dead && !scenery(e))) { endT += dt; if (endT > 1.3) finish(true); }
+    else if (wall && wall.seal && !units.length && wi >= waves.length) { endT += dt; if (endT > 1.2) finish(false); }   // nobody left to reach the seal
     else if (!roster.length) { endT += dt; if (endT > .9) finish(false); }
     else if (!roster.some(u => !u.def || !u.def.heal)) { endT += dt; if (endT > 1.5) finish(false); }   // only the Water Golem is left: it cannot fight
   }
@@ -932,13 +1042,17 @@ FE.module(function (FE) {
     ctx.strokeStyle = `rgba(255,255,255,${.78 + .22 * e.flash})`; ctx.lineWidth = (1.5 + e.flash) * px * e.thick; ctx.stroke();
     ctx.fillStyle = 'rgba(233,238,252,.85)'; ctx.font = `${17 * px}px "Times New Roman", serif`; ctx.textAlign = 'center';
     if (e.runes) drawRunes(e, px);
-    ctx.fillText(String(e.hp), e.pts[0][0] - e.labelGap, 1.7);
+    const y0 = map.canyon ? band(e.cx - 3)[0] + 1.6 : 0, lx = wallX(e, y0 + 1.7);   // (in a canyon the label sits just inside the top of the pass)
+    if (e.seal) { ctx.fillStyle = '#d9ccff'; ctx.fillText(`${e.sealN} / ${e.seal}`, lx - e.labelGap, y0 + 1.7); }
+    else ctx.fillText(String(e.hp), lx - e.labelGap, y0 + 1.7);
     if (e.flag) {                                                  // a small flag on a pole, to the right of the wall's upper end
-      const fx = e.pts[0][0] + 1.3 + .3 * e.thick, w = Math.sin(T * 3) * .25;
+      ctx.save(); ctx.translate(0, y0);
+      const fx = wallX(e, y0) + 1.3 + .3 * e.thick, w = Math.sin(T * 3) * .25;
       ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.3 * px;
       ctx.beginPath(); ctx.moveTo(fx, .5); ctx.lineTo(fx, 4.4); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(fx, .5); ctx.lineTo(fx + 2.3, 1.35 + w); ctx.lineTo(fx, 2.2); ctx.closePath();
       ctx.fillStyle = 'rgba(190,205,255,.18)'; ctx.fill(); ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -1069,6 +1183,109 @@ FE.module(function (FE) {
     drawHealth(e, px);
   }
 
+  // ---------------------------------------------------------------- the canyon maps: rock, the cliff dwellers, what they throw
+  function drawCanyon(px) {
+    const c = map.canyon, W = map.width, H = map.height;
+    const edge = (side, off) => c.map(([x, a, b]) => [x, side ? b + off : a - off]);
+    for (const side of [0, 1]) {
+      const pts = edge(side, 0), y0 = side ? H : 0;
+      ctx.beginPath(); ctx.moveTo(0, y0); ctx.lineTo(0, pts[0][1]); pts.forEach(([x, y]) => ctx.lineTo(x, y)); ctx.lineTo(W, pts[pts.length - 1][1]); ctx.lineTo(W, y0); ctx.closePath();
+      ctx.fillStyle = '#070912'; ctx.fill();
+      ctx.save(); ctx.clip();
+      for (let k = 1; k <= 5; k++) {                                     // strata: the cliff edge echoed deeper into the rock
+        const q = edge(side, k * 1.6 + k * k * .25);
+        ctx.beginPath(); q.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+        ctx.strokeStyle = `rgba(190,200,240,${.16 - k * .025})`; ctx.lineWidth = px; ctx.stroke();
+      }
+      for (let i = 0; i < 26; i++) {                                     // cracks
+        const x = hs(i, side + 2) * W, b = band(x), y = side ? b[1] + 1 + hs(i, 5) * 9 : b[0] - 1 - hs(i, 5) * 9, a = hs(i, 7) * TAU;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 1.4, y + Math.sin(a) * 1.4); ctx.lineTo(x + Math.cos(a + .7) * 2.4, y + Math.sin(a + .7) * 2.4);
+        ctx.strokeStyle = 'rgba(190,200,240,.1)'; ctx.stroke();
+      }
+      ctx.restore();
+      ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(200,210,250,.1)'; ctx.lineWidth = 6 * px; ctx.stroke();
+      ctx.strokeStyle = 'rgba(215,222,250,.55)'; ctx.lineWidth = 1.4 * px; ctx.stroke();
+    }
+  }
+  function drawScenery(e, px) {
+    const t = e.t, f = e.flash, x = e.x, y = e.y, r = e.r;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    const stroke = (a, w) => { ctx.strokeStyle = `rgba(225,230,250,${a})`; ctx.lineWidth = w * px; ctx.stroke(); };
+    if (t.storm || t.rubble) {                                            // a small temple on the cliff (or what is left of it)
+      const broken = !!t.rubble;
+      ctx.beginPath(); ctx.rect(x - r * 1.3, y + r * .55, r * 2.6, r * .3); ctx.fillStyle = '#0b0e1c'; ctx.fill(); stroke(.6, 1.3);
+      for (let k = 0; k < 4; k++) {
+        const cx = x - r * .95 + k * r * .63, h = broken ? r * (.25 + hs(k, 4) * .8) : r * 1.1;
+        ctx.beginPath(); ctx.rect(cx - r * .12, y + r * .55 - h, r * .24, h); ctx.fillStyle = '#0b0e1c'; ctx.fill(); stroke(.55, 1.1);
+      }
+      if (!broken) {
+        ctx.beginPath(); ctx.moveTo(x - r * 1.35, y - r * .55); ctx.lineTo(x, y - r * 1.2); ctx.lineTo(x + r * 1.35, y - r * .55); ctx.closePath();
+        ctx.fillStyle = '#0b0e1c'; ctx.fill(); stroke(.7, 1.3);
+        const g = .35 + .65 * f + .15 * Math.sin(T * 6);                 // a storm gathers over it
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, g);
+        ctx.drawImage(sprite('zap', ZAP), x - r * 1.4, y - r * 2.5, r * 2.8, r * 2.8);
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      } else for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.rect(x - r * 1.6 + hs(k, 9) * r * 3.2, y + r * .35 + hs(k, 11) * r * .2, r * .35, r * .22); stroke(.35, 1); }
+    }
+    if (t.ghost) {                                                        // the ghost of Xeros the Sun-Starved, huge and faint over the pass
+      const bob = Math.sin(T * 1.3) * .6, a = .55 + .35 * f, top = y - r * 1.6 + bob;
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .35 + .4 * f;
+      ctx.drawImage(sprite('void', VOID), x - r * 2.6, y - r * 2.8 + bob, r * 5.2, r * 5.2);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      ctx.beginPath();                                                    // a hooded shape that frays into wisps below
+      ctx.moveTo(x, top);
+      ctx.bezierCurveTo(x + r * 1.1, top, x + r * 1.3, y + bob, x + r * 1.5, y + r * 1.4 + bob);
+      for (let k = 0; k <= 6; k++) { const wx = x + r * 1.5 - k * r * .5, wy = y + r * 1.4 + bob + (k % 2 ? -r * .45 : 0) + Math.sin(T * 3 + k) * .4; ctx.lineTo(wx, wy); }
+      ctx.bezierCurveTo(x - r * 1.3, y + bob, x - r * 1.1, top, x, top);
+      ctx.fillStyle = `rgba(18,12,40,${.65 * a})`; ctx.fill();
+      ctx.strokeStyle = `rgba(190,170,255,${.7 * a})`; ctx.lineWidth = 1.4 * px; ctx.stroke();
+      for (const s of [-1, 1]) {                                          // eyes like dead suns
+        ctx.beginPath(); ctx.arc(x + s * r * .32, top + r * .75, r * .1 + f * r * .05, 0, TAU);
+        ctx.fillStyle = `rgba(235,225,255,${.85 + .15 * f})`; ctx.fill();
+      }
+      ctx.font = `italic ${13 * px}px "Times New Roman", serif`; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(205,190,255,.75)';
+      ctx.fillText('Xeros the Sun-Starved', x, y + r * 2.4 + bob);
+    }
+  }
+  // the ground in front of a pulsing runic wall: it fills with light as the next pulse charges, and flashes when it lands
+  function drawPulse(e, px) {
+    const p = e.pulse; if (!p || e.dead) return;
+    const q = 1 - clamp(e.pT / p.every, 0, 1), a = (e.pN || e.pIdle < p.every ? .05 + .2 * q * q : .04) + .45 * e.pFlash;
+    ctx.beginPath();
+    e.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    for (let i = e.pts.length - 1; i >= 0; i--) ctx.lineTo(e.pts[i][0] - p.depth, e.pts[i][1]);
+    ctx.closePath(); ctx.fillStyle = `rgba(190,165,255,${a})`; ctx.fill();
+    ctx.setLineDash([.8, .8]); ctx.beginPath(); e.pts.forEach(([x, y], i) => i ? ctx.lineTo(x - p.depth, y) : ctx.moveTo(x - p.depth, y));
+    ctx.strokeStyle = `rgba(205,185,255,${.25 + .5 * q})`; ctx.lineWidth = px; ctx.stroke(); ctx.setLineDash([]);
+    const n = e.pN + 1;
+    ctx.font = `${13 * px}px "Times New Roman", serif`; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(215,200,255,.85)';
+    ctx.fillText(`next pulse: ${n * n}`, wallX(e, 3.4) - p.depth / 2, 3.4);
+  }
+  function drawHazards(px) {
+    if (!hz.length) return;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, map.width, map.height); ctx.clip();          // (a spear flies on past the map's edge)
+    for (const h of hz) {
+      if (h.kind === 'spear') {                                           // a dark spear: a black core with a violet edge, then it fades
+        const a = Math.pow(1 - h.age / h.life, 1.3);
+        ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(h.x1, h.y1); ctx.lineTo(h.x2, h.y2);
+        ctx.strokeStyle = rgba(VOID, .4 * a); ctx.lineWidth = (4 + 6 * a) * px; ctx.stroke();
+        ctx.strokeStyle = `rgba(20,10,40,${.95 * a})`; ctx.lineWidth = (1.2 + 2 * a) * px; ctx.stroke();
+      } else if (h.kind === 'blight') {                                   // a warning ring that closes in, then a dark burst
+        const w = clamp(h.age / h.warn, 0, 1);
+        if (!h.done) {
+          ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, TAU); ctx.fillStyle = `rgba(30,15,60,${.15 + .35 * w})`; ctx.fill();
+          ctx.setLineDash([.6, .6]); ctx.strokeStyle = rgba(VOID, .4 + .5 * w); ctx.lineWidth = 1.2 * px; ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(h.x, h.y, h.r * (1 - w * .85), 0, TAU); ctx.strokeStyle = rgba(VOID, .7); ctx.stroke();
+        } else {
+          const a = 1 - (h.age - h.warn) / (h.life - h.warn);
+          ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, TAU); ctx.fillStyle = `rgba(40,20,80,${.5 * a})`; ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   function draw() {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
     const slide = tripOffset();
@@ -1077,7 +1294,9 @@ FE.module(function (FE) {
     const px = 1 / sc;
     ctx.strokeStyle = 'rgba(190,205,255,.1)'; ctx.lineWidth = px; ctx.strokeRect(0, 0, map.width, map.height);
 
-    for (const e of enemies) e.kind === 'wall' ? drawWall(e, px) : drawFoe(e, px);
+    for (const e of enemies) if (e.kind === 'wall') { drawPulse(e, px); drawWall(e, px); }
+    if (map.canyon) drawCanyon(px);                                         // the rock hides the walls' ends outside the pass
+    for (const e of enemies) if (e.kind !== 'wall') scenery(e) ? drawScenery(e, px) : drawFoe(e, px);
 
     // units: a small square with a soft glow of its element. The glow is quiet while it waits and flares to full strength
     // when the unit hits something (or heals someone), so you can see who is doing damage.
@@ -1113,6 +1332,7 @@ FE.module(function (FE) {
       if (u.id === selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * px; ctx.strokeRect(u.x - u.size * .7, u.y - u.size * .7, u.size * 1.4, u.size * 1.4); }
     }
 
+    drawHazards(px);
     ctx.globalCompositeOperation = 'lighter';
     for (const b of bolts) {                                              // lightning: there at once, then it fades
       const a = Math.pow(1 - b.age / b.life, 1.4);

@@ -136,7 +136,15 @@ FE.module(function (FE) {
     // first), aimed at where that unit is right then, with a little spread. The arrow flies dead straight at arrowSpeed, over
     // walls, and hits the first unit it touches, so it can miss (or hit someone else).
     archer:  { r: 1.2, hp: 1, atk: 1, every: 2, range: 30, aggro: 30, speed: 0, ranged: true, archer: true, arrowSpeed: 30, spread: .05 },
-    cannon:  { r: 2.2, hp: 10, atk: 10, every: 5, range: 34, aggro: 34, speed: 0, ranged: true, cannon: true, turn: 2.2 }   // turn: radians per second it can swing round to a new target
+    cannon:  { r: 2.2, hp: 10, atk: 10, every: 5, range: 34, aggro: 34, speed: 0, ranged: true, cannon: true, turn: 2.2 },   // turn: radians per second it can swing round to a new target
+    // Scenery: things on the cliffs of a canyon map. They cannot be reached or hit, are never a target and do not count for the
+    // win (combat.js sceneryAct). The storm temple strikes a random unit with lightning every `every` seconds (atk, and half
+    // of it to anything within `splash`). Xeros throws a dark spear at a random golem or primordial every spearEvery seconds
+    // (spearFirst to the first thing it meets, spearBehind to everything behind it), and every blightEvery seconds marks a
+    // circle (blightR) on the small units that lands blightWarn seconds later for 3 or 4 damage.
+    stormTemple: { r: 3, hp: 1, scenery: true, storm: true, atk: 2, every: 1.5, splash: 1.5 },
+    rubble:      { r: 3, hp: 1, scenery: true, rubble: true },
+    xeros:       { r: 4.5, hp: 1, scenery: true, ghost: true, spearEvery: 2.6, spearFirst: 20, spearBehind: 10, blightEvery: 1.4, blightR: 4.5, blightWarn: .8 }
   };
 
   // A map is a list of enemies. Everything is placed from the middle of the map's height. For walls, at = where the wall stands
@@ -147,6 +155,8 @@ FE.module(function (FE) {
   // that died stays dead, and enemies that are still alive come back at full health.
   // Three sizes: the small maps (60 x 33.6, as Outpost), Settlement size (72 x 40.32, 20% bigger) and the big maps (86.4 x 48.384, another 20% bigger).
   const SMALL = { width: 60, height: 33.6, bow: 3.1 }, MID = { width: 72, height: 40.32, bow: 3.72 }, BIG = { width: 86.4, height: 48.384, bow: 4.464 };
+  // the canyon of the Mountain Pass (a big map): it winds about 11 units wide, then opens out to the whole height at x 61-64
+  const PASS = [[0, 18.5, 30], [9, 14.5, 26], [19, 12.5, 24], [29, 16.5, 28], [39, 21, 32.5], [48, 18.5, 30], [55, 17.5, 29.5], [58, 13, 34.5], [61, 4, 44.5], [64, 0, 48.384], [86.4, 0, 48.384]];
   // the wall of the Settlement-style maps: a thick wall that curves away from your units, with a flag
   const bigWall = (hp, thick, extra) => Object.assign({ type: 'wall', at: .78, hp, thick, curve: 'right', flag: true, labelGap: +(.5 + thick * .4).toFixed(1) }, extra);
   FE.MAPS = [
@@ -212,9 +222,33 @@ FE.module(function (FE) {
       ], placeholder: true, reward: true }, MID),
 
     // ---- the big maps: another 20% bigger than Settlement ----
-    Object.assign({ id: 'mountainpass', name: 'The Mountain Pass', title: 'Mountain Pass Taken', enemies: [bigWall(5000, 4.5)], placeholder: true, reward: true }, BIG),
-    Object.assign({ id: 'temple', name: 'The Temple', title: 'Temple Taken', enemies: [bigWall(10000, 5.5, { runes: true })], placeholder: true, reward: true }, BIG),
-    Object.assign({ id: 'wrath', name: 'Wrath of the Dread Gods', title: 'Dread Gods Defied', enemies: [], placeholder: true, reward: true }, BIG),
+    // ---- the canyon: The Mountain Pass, The Temple, Wrath of the Dread Gods ----
+    // canyon: [x, top, bottom] points of the only passable ground (combat.js band). spawnCap / spawnGap: in the pass the waves
+    // are at most ten units wide but come much faster. The storm temple on the upper cliff cannot be reached.
+    Object.assign({ id: 'mountainpass', name: 'The Mountain Pass', title: 'Mountain Pass Taken',
+      intro: ['The only road to the Temple is a crack in the mountains, barely ten abreast. A storm shrine watches it from the cliffs, and the invaders hold its mouth. Go through in thin lines, and do not stop.', 'The Mountain Pass'],
+      canyon: PASS, spawnCap: 10, spawnGap: .2,
+      enemies: [
+        { type: 'wall', at: .665, hp: 400, thick: 2, curve: 'right', flag: true, labelGap: 1.2 },
+        { type: 'archer', x: .73, dy: -9 }, { type: 'archer', x: .73, dy: -3 }, { type: 'archer', x: .73, dy: 3 }, { type: 'archer', x: .73, dy: 9 },
+        { type: 'mage', x: .8, dy: -6 }, { type: 'mage', x: .8, dy: 6 },
+        { type: 'cannon', x: .9, dy: 0 },
+        { type: 'stormTemple', x: .36, dy: -15.2 }
+      ], reward: true }, BIG),
+    // A huge runic wall on the plateau past the pass. While units stand in front of it, it pulses every 4 s for 1, 4, 9, 16...
+    Object.assign({ id: 'temple', name: 'The Temple', title: 'Temple Taken',
+      intro: ['The Temple is a wall of runes older than the invaders. It does not fight back. It pulses, and every pulse is stronger than the last. Strike hard, and do not linger.', 'The Temple'],
+      enemies: [{ type: 'wall', at: .74, hp: 2000, thick: 5.5, curve: 'right', runes: true, labelGap: 2.6, pulse: { every: 4, depth: 9 } }], reward: true }, BIG),
+    // The same canyon, walked the other way: in from the open side, up the pass to a seal that only opens when 100 units (a golem
+    // or the primordial counts as 10) have reached it. The temple is rubble, and the ghost of Xeros attacks from above.
+    Object.assign({ id: 'wrath', name: 'Wrath of the Dread Gods', title: 'Dread Gods Defied',
+      intro: ['The Temple falls, and something answers. The ghost of Xeros the Sun-Starved rises over the canyon, and the way back is sealed. A hundred of you must reach the seal to open it. Stone endures what falls from above. The rest must be shielded.', 'Wrath of the Dread Gods'],
+      canyon: PASS.map(([x, a, b]) => [BIG.width - x, a, b]).reverse(),
+      enemies: [
+        { type: 'wall', at: .95, hp: 1, seal: 100, thick: 2.5, runes: true, labelGap: 0 },
+        { type: 'rubble', x: .64, dy: -15.2 },
+        { type: 'xeros', x: .55, dy: -16.5 }
+      ], reward: true }, BIG),
     Object.assign({ id: 'primordial', name: 'Awaken the Primordial', title: 'Primordial Slain', enemies: [{ type: 'primordial', x: .5, dy: 0 }], placeholder: true, reward: true, gives: 'primordials' }, BIG),
     Object.assign({ id: 'bastion', name: 'The Last Bastion', title: 'Last Bastion Fallen', enemies: [bigWall(50000, 6.5)], placeholder: true, reward: true }, BIG),
     // the final battle (a placeholder): clearing it restores the world (restore.js) and wins the game (endgame.js, the last map)
