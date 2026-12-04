@@ -9,7 +9,8 @@ FE.module(function (FE) {
   const text = (el, t) => { if (el.textContent !== t) el.textContent = t; };
   const mapName = id => (FE.MAPS.find(m => m.id === id) || {}).name || id;
   // a layer is open when its map, and the map of every layer under it, is cleared
-  FE.layerOpen = n => FE.SKILL_LAYERS.every(L => L.n > n || !L.need || !!FE.state.cleared[L.need]);
+  // TESTING ONLY: after the TESTING ONLY button is pressed (state.testing), every layer is open
+  FE.layerOpen = n => !!FE.state.testing || FE.SKILL_LAYERS.every(L => L.n > n || !L.need || !!FE.state.cleared[L.need]);
   const reqMet = s => (!s.req || FE.has(s.req)) && (!s.reqAny || s.reqAny.some(FE.has));
   FE.skillAvail = s => !s.soon && !FE.has(s.id) && FE.layerOpen(s.layer || 1) && reqMet(s);
 

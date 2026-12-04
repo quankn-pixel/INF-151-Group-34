@@ -139,7 +139,8 @@ FE.module(function (FE) {
   };
 
   // ---- TESTING ONLY (the button in the settings menu; delete this and #testing-btn before release) ----
-  // Opens layer 2 with no star and no animation, gives 100 of every crystal, and turns on the map arrows under Venture Forth
+  // Opens layer 2 with no star and no animation, gives 100 of every crystal, buys every golem and primordial skill (with 2
+  // golem cores) and opens their tree layers and unit tabs, and turns on the map arrows under Venture Forth
   // (FE.cycleTarget in army.js) so any map can be picked by hand. It can be pressed over and over for more crystals.
   FE.testingUnlock = function () {
     const s = FE.state;
@@ -147,9 +148,13 @@ FE.module(function (FE) {
     const first = !s.layer2;
     s.layer2 = true; s.testing = true;
     FE.ELEMENTS.forEach(({ id }) => { s.crystals[id] += 100; });
+    // golems and primordials: every skill in the Echoes tree, The Golem's core and the Golem Slot core (2 cores in all)
+    if (!s.coreGiven) { s.coreGiven = true; FE.addCore(); }
+    if (!s.skills.gslot) FE.addCore();
+    FE.SKILLS.forEach(k => { if (k.layer > 1) s.skills[k.id] = true; });   // the Echoes layer (2x production, double crystals) stays to buy
     if (first) FE.goto(2, true);                      // like the real unlock, the first time only
     FE.save(); FE.render();
-    FE.toast('TESTING ONLY: +100 of every crystal. Map arrows are on.', 2600);
+    FE.toast('TESTING ONLY: +100 of every crystal. Map arrows, golems and primordials are on.', 2600);
   };
 
   // ---- every 100ms: what is built makes its element, on every tab, not only the one you are looking at ----
