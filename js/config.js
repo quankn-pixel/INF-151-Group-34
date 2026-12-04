@@ -75,7 +75,7 @@ FE.module(function (FE) {
   // ---- tier 3: primordials. You only ever have one. Each type is opened by its skill once Awaken the Primordial is beaten.
   // Awakening is free; you can release it and awaken another type, but the respawn timer stays (state.prim).
   // every = seconds between attacks, from the animation: Crag Brawler jabs four times in 2.4 s, Ember Crown throws five fireballs
-  // in 3.6 s, Twister charges for 4.2 s, Orb Salvo fires six orbs in 3.8 s.
+  // in 3.6 s, Twister charges for 4.2 s, Orb Salvo fires a burst of six orbs (burst, gap s apart) every 3.8 s.
   FE.PRIM = { size: 5.2, respawn: 900, dust: 1000, speed: .7 };
   FE.PRIMS = [
     { id: 'earth', name: 'Crag Brawler', hp: 10000, atk: 200,  every: .6,  reach: 1.6, move: 'alternating jabs',
@@ -84,8 +84,8 @@ FE.module(function (FE) {
       blurb: 'A living sun with a spinning corona. It flings *fireballs* of 400 from its halo.' },
     { id: 'air',   name: 'Twister',      hp: 4000,  atk: 1000, every: 4.2, range: 24, speedAura: 1.2, move: 'a tornado',
       blurb: 'Winds whip up as it charges, then a *tornado* of 1000 crosses the field. All units move 20% faster.' },
-    { id: 'water', name: 'Orb Salvo',    hp: 5000,  atk: 200,  every: .633, range: 20, hpAura: 2, move: 'water orbs',
-      blurb: 'A rippling liquid shell with trailing tendrils. It fires *orbs* of 200. All units have double health.' }
+    { id: 'water', name: 'Orb Salvo',    hp: 5000,  atk: 200,  every: 3.8, burst: 6, gap: .09, range: 20, hpAura: 2, move: 'bursts of water orbs',
+      blurb: 'A rippling liquid shell with trailing tendrils. It fires a *burst of six orbs* of 200, then grows them back. All units have double health.' }
   ];
   const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   // "Swarm your enemies. One crystal makes *three* specks of air, instead of one." (only said of a unit that makes more than one)

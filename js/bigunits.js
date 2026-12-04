@@ -47,7 +47,11 @@ FE.module(function (FE) {
     g = ctx; col = PAL[u.el];
     const f = u.size / side, dir = u.face && Math.cos(u.face) < -.3 ? -1 : 1;
     K = f * k;
-    g.save(); g.translate(u.x, u.y); g.scale(f * dir, f);
+    g.save(); g.translate(u.x, u.y);
+    if (u.big === 'prim' && u.el === 'earth') {      // Crag Brawler turns its whole body toward the enemy (smoothly) instead of flipping
+      const to = u.face || 0, from = u.turn ?? to, d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+      u.turn = from + d * .16; g.rotate(u.turn); g.scale(f, f);
+    } else g.scale(f * dir, f);
     if (u.born < 1) { g.globalAlpha = u.born; g.scale(.6 + .4 * u.born, .6 + .4 * u.born); }
   }
   // where the unit is in its attack: 0 just after a hit, 1 at the next one. P = the animation's length, at = when in it the hit
@@ -123,7 +127,6 @@ FE.module(function (FE) {
     });
   }
   const ball = (x, y, s, rot) => sq(x, y, s, { col: '#ff6a33', glow: 40, core: .55, cc: '#fff3d0', rot, bd: 1.5 });
-  const HALO = [[150, -240], [250, -110], [190, -200], [250, -60], [150, -230]];
   function emberCrown(u, T) {                      // a living sun: a spinning ember corona, and fireballs flung from its halo
     for (let i = 0; i < 14; i++) {
       const a = T * .45 + i / 14 * TAU, r = 222 + Math.sin(T * 3 + i) * 10, s = i % 2 ? 34 : 56;
@@ -133,9 +136,9 @@ FE.module(function (FE) {
     body(0, 0, { col: '#e8431f', glow: 60 });
     clip(0, 0, 300, () => [[250, '#ff6a33'], [200, '#ff9a45'], [150, '#ffc766']].forEach(([s, c], i) => sq(0, 0, s + Math.sin(T * 3 + i * 1.4) * 10, { col: c, core: 0, glow: 30, rot: (i % 2 ? -1 : 1) * T * (.35 + i * .2) })));
     core(0, 0, 104 + Math.sin(T * 5) * 6, '#fff6dc', 1, 70);
-    if (u.busy) {                                  // the next fireball gathers in the halo
-      const [sx, sy] = HALO[u.hits % 5], q = 1 - clamp(u.cd / u.def.every, 0, 1);
-      line([[120, -100], [sx, sy]], '#ffb36b', 8, q * .6, 20); ball(sx, sy, 82 * q, T * 5);
+    if (u.busy) {                                  // the next fireball gathers at its own spot, out in the air above and around it
+      const [sx, sy] = FE.BIG.emberSpot(u), q = 1 - clamp(u.cd / u.def.every, 0, 1);
+      line([[sx * .42, sy * .42], [sx, sy]], '#ffb36b', 8, q * .6, 20); ball(sx, sy, 82 * q, T * 5);
     }
   }
   function swirl(x, y, rx, ry, a0, len, w, a) {
@@ -159,7 +162,7 @@ FE.module(function (FE) {
     if (u.busy && q > .3) twisterShape(330, y + 30, 60 + ease((q - .3) / .7) * 300, T);
   }
   function orbSalvo(u, T) {                        // a rippling liquid shell with trailing tendrils; orbs orbit it and fire one by one
-    const q = u.busy ? 1 - clamp(u.cd / u.def.every, 0, 1) : 0, ch = .3 + .4 * Math.sin(T * 1.6), y = -15 + Math.sin(T * 1.4) * 12;
+    const ch = .3 + .4 * Math.sin(T * 1.6), y = -15 + Math.sin(T * 1.4) * 12;
     for (let i = 0; i < 5; i++) {
       const bx = -125 + i * 62;
       for (let k = 11; k >= 0; k--) { const f = k / 11; sq(bx - f * f * (70 - i * 8) + Math.sin(T * 2.4 + i * 1.3 - k * .55) * 34 * f, y + 135 + k * (15 + (i % 2) * 3), 52 - k * 3.6, { col: k > 7 ? '#8cc4ff' : '#2866c8', glow: 12, core: 0, bd: 1, rot: Math.sin(T * 2 + i - k * .4) * .35 * f }); }
@@ -174,10 +177,12 @@ FE.module(function (FE) {
     shell(38, 17 + ch * 10, '#1a4fb0', .55, 3); shell(8, 10 + ch * 6, '#3d8bf0', 1, -4);
     clip(0, y, 280, () => { for (let i = 0; i < 14; i++) { const by = y + 160 - ((T * (30 + hs(i) * 45) + hs(i + 30) * 320) % 320), s = 10 + hs(i + 60) * 26; ring(-140 + hs(i + 9) * 280, by, s, '#bfe0ff', 3, .75, Math.PI / 4); } });
     core(0, y, 94 + ch * 26, '#eaf6ff', 1, 60);
-    const next = u.hits % 6;
-    for (let i = 0; i < 6; i++) {                  // the orbs that are still waiting; the one that just left grows back
+    // the six orbs leave in one quick burst (orb 0 first), then all six grow back together until the next burst
+    const left = u.burstLeft || 0, load = 1 - clamp(u.cd / u.def.every, 0, 1);
+    for (let i = 0; i < 6; i++) {
+      if (left > 0 && i < 6 - left) continue;      // already fired in this burst
       const a = T * 1.1 + i / 6 * TAU, ox = Math.cos(a) * (245 + ch * 20), oy = y + Math.sin(a) * (215 + ch * 15);
-      const back = (u.hits - i + 6) % 6, grow = i === next ? .55 + .45 * q : Math.min(1, .35 + back * .2);
+      const grow = left > 0 ? 1 : .2 + .8 * load;
       FE.BIG.orb(ox, oy, (58 + ch * 10) * grow, T * 2 + i);
     }
   }
@@ -193,12 +198,21 @@ FE.module(function (FE) {
       if (u.hit > 0) { g.globalAlpha = .55 * u.hit; g.fillStyle = '#fff'; g.fillRect(gol ? -50 : -150, gol ? -50 : -150, gol ? 100 : 300, gol ? 100 : 300); }
       g.restore(); g.globalAlpha = 1;
     },
+    // Ember Crown: where its next fireball gathers (mock-up pixels): a random spot in a wide arc above and around it, well
+    // outside the corona. combat.js throws from there and then picks a new spot.
+    emberSpot(u) {
+      if (!u.spot) { const a = -Math.PI * (.08 + Math.random() * .84), r = 300 + Math.random() * 170; u.spot = [Math.cos(a) * r, Math.sin(a) * r]; }
+      return u.spot;
+    },
     orb(x, y, s, rot) { sq(x, y, s, { col: '#3d8bf0', glow: 28, core: .45, cc: '#eaf6ff', rot, bd: 1.5 }); ring(x, y, s * 1.28, '#8cc4ff', 3, .7, -rot); },
     // a projectile on its way: s.kind is fireball, ember, orb or twister. s.size = its size in map units.
     shot(ctx, s, k, T) {
-      g = ctx; const f = s.size / 100; K = f * k;
+      // the twister is drawn at the scale it had while it charged on the primordial (360 mock-up pixels tall), so its
+      // lines and glow keep the same weight once it flies; drawn at 100 they were 3.6 times too thick and it looked blurred
+      const side = s.kind === 'twister' ? 360 : 100;
+      g = ctx; const f = s.size / side; K = f * k;
       g.save(); g.translate(s.x, s.y); g.scale(f, f);
-      if (s.kind === 'twister') { col = PAL.air; twisterShape(0, 0, 100, T); }
+      if (s.kind === 'twister') { col = PAL.air; twisterShape(0, 0, 360, T); }
       else if (s.kind === 'orb') FE.BIG.orb(0, 0, 100, s.age * 9);
       else { col = PAL.fire; ball(0, 0, 100, s.age * 7); }
       g.restore(); g.globalAlpha = 1;

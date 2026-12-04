@@ -126,7 +126,7 @@ FE.module(function (FE) {
       const golem = b.kind === 'golem', def = (golem ? FE.GOLEMS : FE.PRIMS).find(x => x.id === b.el), cfg = golem ? FE.GOLEM : FE.PRIM;
       const st = golem ? FE.golemStats(b.el) : Object.assign({ shield: 0 }, FE.primStats(b.el));
       roster.push({ id: ++id, el: b.el, name: def.name, big: b.kind, def, core: b.core, size: cfg.size, speed: cfg.speed, hp: st.hp, max: st.hp, atk: st.atk, dust: cfg.dust,
-                    shield: st.shield, shieldMax: st.shield, domeHit: 0, spawned: false, dead: false, x: 0, y: 0, vx: 0, vy: 0, cd: def.every * rand(.5, 1), age: 0, born: 0,
+                    shield: st.shield, shieldMax: st.shield, domeHit: 0, spawned: false, dead: false, x: 0, y: 0, vx: 0, vy: 0, cd: golem ? def.every * rand(.5, 1) : def.burst ? .3 : def.every, burstLeft: 0, burstT: 0, age: 0, born: 0,   // (a primordial starts with a full charge to build; Orb Salvo starts loaded)
                     flare: 0, heal: 0, hit: 0, pend: 0, hits: 0, hitT: -9, fistT: {}, face: 0, busy: false, spin: 0, slot: rand(-Math.PI, Math.PI), lay: 0 });
     });
     queue = roster.slice().sort((a, b) => b.max - a.max || a.atk - b.atk);        // most health first, then least damage first
@@ -519,16 +519,16 @@ FE.module(function (FE) {
   }
   // a golem or the primordial attacks: melee ones hit at once, ranged ones throw something (stepShots)
   const SHOT = { golem: { kind: 'fireball', speed: 24, size: 1.1 }, fire: { kind: 'ember', speed: 30, size: 1.4 }, water: { kind: 'orb', speed: 28, size: 1.2 }, air: { kind: 'twister', speed: 13, size: 6 } };
-  const HALO = [[150, -240], [250, -110], [190, -200], [250, -60], [150, -230]];     // where Ember Crown's fireballs gather (bigunits.js)
   function attackBig(u, e) {
     const d = u.def, dir = Math.cos(u.face) < -.3 ? -1 : 1;
     u.flare = 1;
     if (d.range) {
       const sh = u.big === 'golem' ? SHOT.golem : SHOT[u.el], f = u.size / (u.big === 'golem' ? 100 : 300);
-      let [ox, oy] = u.big === 'golem' ? [60, 0] : u.el === 'fire' ? HALO[u.hits % 5] : u.el === 'air' ? [330, 10]
+      let [ox, oy] = u.big === 'golem' ? [60, 0] : u.el === 'fire' ? FE.BIG.emberSpot(u) : u.el === 'air' ? [330, 10]
         : (() => { const a = T * 1.1 + (u.hits % 6) / 6 * TAU; return [Math.cos(a) * 255, -15 + Math.sin(a) * 225]; })();
       const x = u.x + ox * f * dir, y = u.y + oy * f;
       shots.push({ kind: sh.kind, x, y, tx: x, ty: y, e, dmg: u.atk, el: u.el, size: sh.size, speed: sh.speed * SPD / CFG.unitSpeed, age: 0 });
+      if (u.big === 'prim' && u.el === 'fire') u.spot = null;                    // the next fireball gathers somewhere new
       burst(x, y, FE.PAL[u.el].glow, 10, 2, 7);
     } else {
       if (u.big === 'prim') u.fistT[u.hits % 2 ? 1 : -1] = T;                        // the fist that threw this punch (bigunits.js)
@@ -587,10 +587,15 @@ FE.module(function (FE) {
         }
       }
       u.busy = inRange && (!!e || !!d.heal);
+      // a primordial charges its attack only once it is in range (bigunits.js shows the charge): on the way there the timer
+      // stays full, so the first attack is not fired the moment it arrives
+      if (u.big === 'prim' && !d.heal && !d.burst && !u.busy) u.cd = Math.max(u.cd, d.every);
+      // Orb Salvo fires a burst: d.burst orbs, d.gap seconds apart, then reloads all of them for d.every seconds
+      if (u.burstLeft > 0 && (u.burstT -= dt) <= 0 && inRange && e) { attackBig(u, e); u.burstLeft--; u.burstT = d.gap; }
       u.cd -= dt;
       if (u.cd <= 0) {
         if (d.heal) { pulseHeal(u); u.cd += d.every; }
-        else if (inRange && e) { attackBig(u, e); u.cd += d.every; }
+        else if (inRange && e) { if (d.burst) { u.burstLeft = d.burst; u.burstT = 0; } else attackBig(u, e); u.cd += d.every; }
         else u.cd = 0;
       }
       if (u.big === 'prim') { const q = u.busy ? 1 - clamp(u.cd / d.every, 0, 1) : .1; u.spin += dt * (2.8 + 26 * q * q); }
