@@ -115,8 +115,8 @@ FE.module(function (FE) {
   $('settings-btn').addEventListener('click', openSettings);
   $('settings-close').addEventListener('click', closeSettings);
   box.addEventListener('pointerdown', e => { if (e.target === box) closeSettings(); });
-  // Escape closes the restart question first, then the dialog. This listener is added before the panel's (quests.js), so it
-  // runs first and nothing behind the dialog hears the keys.
+  // Escape closes the restart question first, then the dialog. The panel's key listener (panel.js) stands aside while the
+  // dialog is open, so this one decides and nothing behind the dialog hears the keys.
   addEventListener('keydown', e => {
     if (!FE.settingsOpen || e.key === 'Tab' || e.key === 'Enter') return;   // Tab and Enter work the dialog's own controls
     e.stopImmediatePropagation();          // no other key reaches the game (space still presses a focused button, arrows move a slider)
@@ -174,14 +174,7 @@ FE.module(function (FE) {
       const hook = (k, name) => { const fn = M[k]; M[k] = function () { const r = fn.apply(this, arguments); FE.sfx(name); return r; }; };
       hook('onClick', 'gather'); hook('onBuy', 'build'); hook('onFuse', 'discover'); hook('onGrow', 'condense');
     }
-    // the star layer: a click on the star; builds; condensing
-    { const c = FE.ev.click; FE.ev.click = function () { c.apply(this, arguments); FE.sfx('gather'); }; }
-    const buys = () => FE.state.buys;
     const sfxIf = (name, get) => { const f = b => { if (get() !== b) FE.sfx(name); }; f.before = get; return f; };
-    wrap(FE, 'buy', sfxIf('build', buys));
-    wrap(FE, 'buyAffinity', sfxIf('build', buys));
-    wrap(FE, 'condense', sfxIf('condense', () => FE.E().tier));
-    wrap(FE, 'reignite', sfxIf('condense', () => FE.E().tier));
     // layer 2: units, skills, Venture Forth
     wrap(FE, 'buyUnit', sfxIf('build', () => sum(FE.state.units)));
     wrap(FE, 'buySkill', sfxIf('discover', () => FE.state.stardust));
@@ -202,7 +195,7 @@ FE.module(function (FE) {
       else if (/^The invasion is beaten/.test(t)) FE.sfx('defeat');
       else if (/^Invasion \d/.test(t)) FE.sfx('arrive');
     });
-    // crystals from any source (a vessel put out, a star collapsed, a reward), the star core, the ending
+    // crystals from any source (a vessel put out, a reward), the star core, the ending
     let crys = null, coreGot = null, ended = null;
     setInterval(() => {
       if (!FE.BUILD) return;
@@ -216,6 +209,6 @@ FE.module(function (FE) {
 
   // a quiet tick for links, tabs and panel buttons
   document.addEventListener('click', e => {
-    if (e.target.closest && e.target.closest('button.link, .nav, .tab, .l2-tab, .hud-btn, .fp-b, .panel button, #eg button, #eg-end button, .u-btns button, .node, .trip-btn, #sc-btn')) FE.sfx('ui');
+    if (e.target.closest && e.target.closest('button.link, .nav, .tab, .l2-tab, .fp-b, .panel button, #eg button, #eg-end button, .u-btns button, .node, .trip-btn, #sc-btn')) FE.sfx('ui');
   });
 });

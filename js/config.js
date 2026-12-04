@@ -29,80 +29,19 @@ FE.module(function (FE) {
     FE.DEV = sessionStorage.getItem('fe-dev') === '1';
   } catch (e) {}
 
-  // ---- stars ----
-  // Each element has its own star. Going from tier t to t+1 costs 100^t x 10,000 of that element (so the first star costs
-  // 10,000, the second 1 million, the third 100 million). Tier 3 is the last: there is nothing to condense after it.
-  // Collapsing a tier 3 star gives one crystal of its element.
-  FE.MAX_TIER = 3;                    // tier 4 is unlocked by the Star Stabilizer (see FE.maxTier in state.js)
-  FE.STABILIZED_TIER = 4;
-  FE.COLLAPSE_TIER = 3;               // a star can be collapsed from this tier up; tier 4 drops 3 crystals instead of 1
-  FE.TIER4_CRYSTALS = 3;
-  FE.STAR_MULT = 1.8;                 // production multiplier per star tier
-  FE.STAR_COST_STEP = 100;            // each tier costs this many times the one before it (it was 10)
-  FE.starCost = tier => Math.pow(FE.STAR_COST_STEP, tier) * 10000;
-  FE.STAR_NAMES = ['', 'ember', 'spark', 'beacon', 'nova'];
+  // ---- layer 1 (forest.js) ----
+  FE.STAR_MULT = 1.8;                 // production multiplier per vessel tier
+  FE.GATHER_RATE = 1;                 // per second, each base unit of the first producing build
+  FE.ENGINE_RATE = 30;                // per second, each base unit of the second producing build
+  FE.HOLD_MS = 100;                   // holding the mouse on the vessel, or the space bar, clicks every 100 ms (10 per second)
 
-  // ---- layer 1 builds (per element): [base cost, growth per level, reveal when you hold this many]. All are paid for in that element. ----
-  FE.UPS = {
-    res:  { base: 15,   grow: 2.5,  show: 0 },       // click power x1.2 (it was x2)
-    gath: { base: 50,   grow: 1.28, show: 25 },      // +1 per second each
-    harm: { base: 600,  grow: 3.2,  show: 300 },     // all production x1.5
-    eng:  { base: 3000, grow: 1.35, show: 1500 },    // +30 per second each
-    conduit: { base: 20000, grow: 1.6, show: 8000 },                 // each click also adds 2% of a second of production
-    siphon: { base: 2000000, grow: 3, show: 1000000, needAM: true }  // +0.05 antimatter per second each; offered once you have made antimatter
+  // each element's colours: the glow is the one most things use (buildings, combat, the mini-map)
+  FE.PAL = {
+    air:   { core: '#ffffff', mid: '#bfe3f2', edge: '#6db4d0', glow: '#8fd3ee', acc: '#ffffff', dk: '#4a9bb8' },
+    water: { core: '#d9f1ff', mid: '#4a97e8', edge: '#1c5aae', glow: '#3fa0ff', acc: '#a8ecff', dk: '#1a4f99' },
+    earth: { core: '#ffe9b0', mid: '#b9884f', edge: '#5a3b20', glow: '#e0a74f', acc: '#ffd36b', dk: '#3a2614' },
+    fire:  { core: '#fff6c0', mid: '#f2683a', edge: '#b32a0e', glow: '#ff8a3d', acc: '#ffd36b', dk: '#8e1f08' }
   };
-  FE.CONDUIT_PCT = .02;
-  FE.SIPHON_RATE = .05;
-  FE.CLICK_GROWTH = 1.2;              // click power per level of resonance
-  // Elemental Affinity: one per element, bought once with 1 million of that element, kept for good (it is not part of an
-  // element's progress, so a collapse does not reset it). Each one doubles all production of all elements.
-  FE.AFFINITY = { cost: 1000000, show: 100000, mult: 2 };
-  FE.GATHER_RATE = 1;
-  FE.ENGINE_RATE = 30;
-  FE.HOLD_MS = 100;                   // holding the mouse on the star, or the space bar, clicks every 100 ms (10 per second)
-  FE.NAMES = {
-    air:   { gath: 'windmill', eng: 'cyclone tower' },
-    water: { gath: 'stream',   eng: 'waterfall' },
-    earth: { gath: 'boulder',  eng: 'quarry' },
-    fire:  { gath: 'bonfire',  eng: 'furnace' }
-  };
-
-  // ---- neutron stars and black holes ----
-  // A star of tier EXO_TIER or more can be compressed (by the player) into a neutron star; a tier 4 star becomes a black hole.
-  // While it lasts, that element makes nothing normally. It makes antimatter instead: passive per second, plus click per click.
-  // Builds and multipliers never touch antimatter. When time runs out the star collapses as usual (its crystals are paid).
-  // Antimatter buys a head start: FE.REIGNITE[t] is the cost of lighting a new star of tier t at once (see FE.reignite).
-  FE.EXO_TIER = 3;
-  FE.EXO = {
-    neutron: { name: 'neutron star', dur: 90,  passive: 1, click: .5 },
-    hole:    { name: 'black hole',   dur: 150, passive: 4, click: 2 }
-  };
-  FE.EXO_EXTEND = 60;                 // seconds one strange crystal adds to a black hole
-  FE.EXO_AMPLIFY = 1.5;               // what one strange crystal multiplies a black hole's antimatter by
-  FE.REIGNITE = [0, 30, 300, 3000];
-
-  // ---- strange stars ----
-  // Collapse stars `need` times within `window` seconds and the last one does not die: it becomes a strange star for `dur` seconds.
-  // Meanwhile `rate` of what every element holds is drained each second into strange matter (1 per `perMatter`). When it ends the
-  // matter is used up: one strange crystal per `perCrystal` of sqrt(matter) (at least one), and the star collapses for good.
-  FE.STRANGE = { need: 3, window: 900, dur: 45, rate: .35, perMatter: 1000, perCrystal: 50 };
-
-  // ---- quests (taken from the quest panel): risky tasks with big rewards ----
-  // unlock: upgrades bought before the first quests are offered. cooldown: seconds after one ends before new offers.
-  // Failing costs you one punishment, shown before you accept: scrambled production, shuffled builds, or a forced collapse.
-  FE.QUEST = { unlock: 10, cooldown: 60, offers: 3, scrambleSec: 180, shuffleSec: 240 };
-
-  // ---- mini-games (the mini-game panel): small games with lasting perks ----
-  FE.MINI = { unlock: 5, cooldown: 120 };   // upgrades bought before they open; seconds before the same game can be played again
-  FE.MINI_BOOST_MAX = 1;                    // meteors: the permanent production bonus stops at +100%
-  FE.ROGUE = { base: 1 / 1800, luckMax: 6 }; // per second chance of a rogue star colliding with yours (free tier); each point of luck adds a share
-  // bodies caught in orbit: they last `min` minutes, multiply all production, and pay echoes (per minute, and once when caught)
-  FE.ORBITERS = {
-    moon:   { name: 'moon',   min: 8,  mult: 1.25, dustMin: 1, dustNow: 0, r: 7 },
-    planet: { name: 'planet', min: 12, mult: 1.5,  dustMin: 2, dustNow: 0, r: 13 },
-    comet:  { name: 'comet',  min: 3,  mult: 2,    dustMin: 0, dustNow: 3, r: 5 }
-  };
-  FE.MAX_ORBITERS = 6;
 
   // ---- layer 2: tier 1 units (Army tab), tier 2 golems, tier 3 primordials, and echo skills (Echoes tab) ----
   // per: units one crystal of that element makes. hp / atk: health and damage. Every unit attacks UNIT_APS times a second.

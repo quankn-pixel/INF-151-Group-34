@@ -5,8 +5,7 @@
  *   FE.tip(element, text or function, side)   the function gets (element, the node under the pointer) and returns HTML ('' = no box)
  *   FE.tipFor(id, text or function, side)     the same, for an element that does not exist yet (it is looked up by id)
  *   data-tip="..."                            plain text in the HTML
- * A build card with no info of its own shows its .card-note (the note is hidden on the card by polish.css), so the star layer's
- * cards work without a change to ui.js. side is where the box goes: 'top' (default), 'bottom', 'left' or 'right'; it flips when
+ * A build card with no info of its own shows its .card-note (the note is hidden on the card by polish.css). side is where the box goes: 'top' (default), 'bottom', 'left' or 'right'; it flips when
  * there is no room. While the box is open its text is refreshed, so the numbers in it stay true.
  * Load after forestplay.js. */
 FE.module(function (FE) {
@@ -29,7 +28,7 @@ FE.module(function (FE) {
   }
   function html(el, target) {
     let t = el._tip != null ? el._tip : el.id && REG[el.id] ? REG[el.id].t : el.dataset.tip;
-    if (t == null && el.classList.contains('card')) {                // a build card of the star layer: its title and its note
+    if (t == null && el.classList.contains('card')) {                // a build card with no info of its own: its title and its note
       const n = el.querySelector('.card-note'), h = el.querySelector('.card-title');
       return n && n.innerHTML ? `<b>${h ? h.textContent.replace(/ ×\d+$/, '') : ''}</b>${n.innerHTML}` : '';
     }
@@ -130,7 +129,6 @@ FE.module(function (FE) {
         + '<span class="t-dim">Crystals make units on layer 2. Click two times to confirm.</span>';
     });
     FE.tip($('fp-qb'), '<b>Quests</b>Tasks with a time limit. Finish one for a reward. Fail it and you pay the price that the quest shows.', 'bottom');
-    FE.tip($('fp-gb'), '<b>Mini-games</b>Four short games. Each pays shards and a reward that grows with your score. Spend shards in the Workshop.', 'bottom');
     FE.tip($('fp-chips'), (el, t) => {
       const c = t.closest && t.closest('.chip'); if (!c) return '';
       const x = c.textContent;
@@ -140,7 +138,6 @@ FE.module(function (FE) {
       if (x.startsWith('frost')) return '<b>Frost</b>The price of a failed quest. All forest production is ×0.4 until the time runs out.';
       if (x.startsWith('damp')) return '<b>Damp wood</b>The price of a failed quest. Each click builds a quarter of the usual momentum until the time runs out.';
       if (x.includes('wisp')) return '<b>Wisps</b>Lights that drift across the forest. Click one for a burst of its element. They fade after a short time.';
-      if (x.includes('shard')) return '<b>Shards</b>Paid by mini-games and kept for good. Spend them in the Workshop, in the Mini-games panel.';
       return '';
     }, 'bottom');
     FE.tip($('fz-up'), '<b>Layer 2: the army</b>Crystals become units there. You can also scroll up or press the up arrow.', 'bottom');
@@ -175,8 +172,6 @@ FE.module(function (FE) {
   FE.tipFor('l2t-stardust', '<b>Echoes</b>The skill tree. You pay for skills with echoes.', 'bottom');
   FE.tipFor('l2t-army', '<b>Army</b>Your crystals and the units you own. Each light is one unit.', 'bottom');
   FE.tipFor('nav-down', '<b>Layer 1</b>Go back to gather and get more crystals. You can also scroll down or press the down arrow.', 'top');
-  FE.tipFor('nav-l3', '<b>Layer 3: the sky</b>The stars. You can also scroll up or press the up arrow.', 'bottom');
-  FE.tipFor('nav-l2', '<b>Layer 2: the army</b>You can also scroll down or press the down arrow.', 'top');
 
   // ---- combat ----
   FE.tipFor('c-retreat', () => FE.combat && FE.combat.active
@@ -184,23 +179,4 @@ FE.module(function (FE) {
   FE.tipFor('c-speed', '<b>Speed</b>Click to change how fast the battle runs: 1×, 2× or 4×.', 'bottom');
   FE.tipFor('c-pause', '<b>Pause</b>Stop the battle to look at the field. Nothing moves until you resume.', 'bottom');
   FE.tipFor('c-tags', (el, t) => t.closest && t.closest('.ctag') ? '<b>Your units</b>The bar is health. Click a tag to mark that unit on the field. Click it again to remove the mark.' : '', 'top');
-
-  // ---- the star layer (the stores open a line of detail; the rest of it is here) ----
-  IDS.forEach(id => {
-    FE.tipFor('srow-' + id, () => {
-      const s = FE.state, e = s.els[id], on = s.cur === id;
-      const star = e.exo ? FE.EXO[e.exo.kind].name : e.strange ? 'strange star' : e.tier ? `${FE.STAR_NAMES[e.tier]} star, tier ${e.tier}` : 'no star yet';
-      return `<b>${id} ${kbd(key(id))}</b>${star}<br>${fmt(e.count)} held · +${fmt(FE.rate(id))}/s` + (on && !e.exo ? `<br>click: +${fmt(FE.clickGain())}` : '') + `<br>production ×${FE.multiplier(id).toFixed(1)}`;
-    }, 'right');
-    FE.tipFor('tab-' + id, () => {
-      const e = FE.state.els[id];
-      return `<b>${id} ${kbd(key(id))}</b>${e.tier ? `${FE.STAR_NAMES[e.tier]} star, tier ${e.tier}` : 'no star yet'}<br>${fmt(e.count)} held · +${fmt(FE.rate(id))}/s`;
-    }, 'right');
-  });
-  FE.tipFor('btn-collapse', () => {
-    const el = FE.el(), n = FE.crystalYield(FE.E().tier);
-    return `<b>Collapse</b>You get ${plural(n, el + ' crystal')}.<br><span class="t-bad">You lose this star, the ${el} you hold and all ${el} builds.</span><br><span class="t-dim">Click two times to confirm.</span>`;
-  });
-  FE.tipFor('hud-quests', '<b>Quests</b>Tasks with a time limit. Finish one for a reward. Fail it and you pay the price that the quest shows.', 'bottom');
-  FE.tipFor('hud-games', '<b>Mini-games</b>Short games with perks that last.', 'bottom');
 });

@@ -32,10 +32,7 @@ body[data-el="earth"] { --c: var(--earth-ink); } body[data-el="fire"] { --c: var
 /* overflow: each page clips its own content, so a tall page (layer 2 on a short screen) can never spill onto the page below it */
 .page { position: absolute; inset: 0; overflow: hidden; transition: transform .9s cubic-bezier(.65, 0, .2, 1); will-change: transform; }
 #pages.instant .page { transition: none; }
-#pages[data-view="1"] #page2 { transform: translateY(-100%); }
-#pages[data-view="2"] #page1 { transform: translateY(100%); }
 #page3 { transform: translateX(100%); }
-#pages[data-view="3"] #page1 { transform: translateY(100%); }
 #pages[data-view="3"] #page2 { transform: translateX(-100%); }
 #pages[data-view="3"] #page3 { transform: none; }
 
@@ -49,7 +46,6 @@ body[data-el="earth"] { --c: var(--earth-ink); } body[data-el="fire"] { --c: var
 @keyframes bobnav { 0%, 100% { margin-top: 0; } 50% { margin-top: -3px; } }
 
 /* ---------- layer 1 ---------- */
-#page1 { display: grid; grid-template-rows: auto minmax(0, 1fr); padding: 30px 24px 48px; }
 .l1-top { position: relative; z-index: 2; text-align: center; }
 .game-title { font-size: 1.6em; font-weight: normal; margin: 0; }
 .goal { margin: 4px 0 0; font-style: italic; color: var(--dim); min-height: 1.4em; }
@@ -58,17 +54,9 @@ body[data-el="earth"] { --c: var(--earth-ink); } body[data-el="fire"] { --c: var
 .l1-main { display: grid; grid-template-columns: minmax(110px, 140px) minmax(0, 1fr) minmax(260px, 340px); gap: 24px; min-height: 0; padding-top: 6px; }
 .l1-main > .tabs { grid-column: 1; grid-row: 1; }
 .l1-main > .upgrades { grid-column: 3; grid-row: 1; }
-/* The stage is the display box for the star: it covers the whole page behind the side panels, so the star is exactly centred
-   and ripples, flying bits and glows have all the room there is. (effects.js sizes the star from the room between the panels.) */
+/* The stage is the display box for the vessel: it covers the whole page behind the side panels, so the vessel is exactly centred
+   and its glow has all the room there is (forest.js). */
 .stage { position: absolute; inset: 0; z-index: 0; min-width: 0; min-height: 0; }
-.core-wrap { position: absolute; inset: 0; pointer-events: none; }
-#core { display: block; width: 100%; height: 100%; }
-#core-btn { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 160px; height: 160px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; pointer-events: auto; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
-#core-btn:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
-.cond { position: absolute; left: 50%; top: calc(50% + var(--sr, 110px) * 1.3 + 8px); transform: translateX(-50%); width: min(520px, var(--free, 440px)); transition: top .6s ease; text-align: center; z-index: 2; pointer-events: auto; }
-.cond-info { font-size: .875em; color: var(--dim); font-variant-numeric: tabular-nums; }
-.cond-bar { height: 5px; border: 1px solid var(--c, var(--line)); margin: 6px 0 10px; overflow: hidden; }
-.cond-bar > i { display: block; height: 100%; width: 0; background: var(--c, var(--fg)); transition: width .2s ease; }
 .cond-btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
 
 button.el {
@@ -146,7 +134,6 @@ body.v3 .footer { display: none; }
 .set-row .set-note { display: block; margin-top: 8px; color: #8d9bc4; font-size: .8em; line-height: 1.4; }
 body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5; }
 
-#nova { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 100; display: none; }
 /* pointer-events: a notice only shows; it must never swallow a click on the button under it (Venture Forth, for one) */
 .toast { position: fixed; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 40; pointer-events: none; max-width: min(34em, 90vw); padding: 10px 18px; text-align: center; line-height: 1.4; border: 1px solid #aebcff; border-radius: 10px; background: rgba(8, 12, 32, .92); color: #eef1ff; box-shadow: 0 0 26px -6px rgba(150, 170, 255, .8); }
 .toast.show { animation: toastin .5s ease; }
@@ -156,13 +143,11 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
 
 /* narrower screens: the builds go under the star */
 @media (max-width: 860px) {
-  #page1 { overflow-y: auto; }
   .l1-main { grid-template-columns: minmax(0, 1fr); }
   .l1-main > .tabs, .l1-main > .upgrades, .stage { grid-column: 1; grid-row: auto; }
   .stage { position: relative; inset: auto; height: 560px; }          /* its own box in the narrow layout; the star is centred in it */
   .upgrades { max-height: none; }
   .store { position: relative; width: auto; margin: 16px 0 0; }
-  #page1 { grid-template-rows: auto auto auto; }
 }
 
 
