@@ -10,8 +10,9 @@
  * Every building has one fixed element (TYPES[type].el); there are no element variants of a building. The exception is the
  * elemental nexus: there is one per element (four different buildings), never more. The first one, of the element the game
  * started on, is free when the map opens. Owning the nexus of another element opens that element on layer 1, and a building
- * can only be bought once its element is open. Once an element has reached its 20% of the restoration bar (restore.js) its
- * nexus can be upgraded: that makes more essence and makes every synergy of that element's buildings stronger.
+ * can only be bought once its element is open. Once the world reaches restoration Tier 3 (restore.js) every nexus can be
+ * upgraded: that makes more essence and makes every synergy of that element's buildings stronger. Each nexus counts 25% of
+ * restoration Tier 3, and each building bought or nexus upgraded adds a little.
  *
  * Tier 1: the attunement stone (neutral). Tier 2: the nexuses and every other building.
  *
@@ -482,9 +483,9 @@ FE.module(function (FE) {
     const t = TYPES[b.type], sy = SYN[t.syn], mine = partners(b);
     let h = `<h5>${label(b)}</h5><p>${t.text}</p>`;
     if (b.type === 'nexus') {
-      const lv = B().nexus[b.el], can = FE.restore && FE.restore.milestone(b.el);
+      const lv = B().nexus[b.el], can = FE.restore && FE.restore.nexusUp();
       h += `<p>Level ${lv} of ${NEXUS_MAX}: ${FE.fmt(nexusRate(b))} essence a second. Synergies of ${b.el} buildings ×${lvAmp(b.el).toFixed(1)}.</p>`;
-      if (lv < NEXUS_MAX && !can) h += `<p>Upgrades open once ${b.el} has filled its 20% of the restoration bar.</p>`;
+      if (lv < NEXUS_MAX && !can) h += '<p>Upgrades open when the world reaches restoration Tier 3 (research any golem).</p>';
     }
     const nb = E().boosts[b.id] || 0;
     if (nb) h += `<p class="good">Amplified by ${nb} amplifier${nb === 1 ? '' : 's'}: ×${E().boost(b).toFixed(2)}.</p>`;
@@ -492,7 +493,7 @@ FE.module(function (FE) {
     else h += `<p>Synergy, <b class="syn-k" data-syn="${t.syn}">${sy.name}</b>: ${sy.text}</p>`
       + (mine.length ? `<p class="good">Now: touching ${mine.map(l => nameOf(l.b)).join(', ')}.</p>` : '<p>No synergy yet: nothing it works with touches it.</p>');
     h += '<div class="btns">';
-    if (b.type === 'nexus' && B().nexus[b.el] < NEXUS_MAX) { const lv = B().nexus[b.el], ok = FE.restore && FE.restore.milestone(b.el); h += `<button type="button" data-a="up" ${!ok || B().essence < NEXUS_UP[lv] ? 'disabled' : ''}>Upgrade: ${FE.fmt(NEXUS_UP[lv])} essence</button>`; }
+    if (b.type === 'nexus' && B().nexus[b.el] < NEXUS_MAX) { const lv = B().nexus[b.el], ok = FE.restore && FE.restore.nexusUp(); h += `<button type="button" data-a="up" ${!ok || B().essence < NEXUS_UP[lv] ? 'disabled' : ''}>Upgrade: ${FE.fmt(NEXUS_UP[lv])} essence</button>`; }
     if (t.turn) h += '<button type="button" data-a="turn">Turn</button>';
     h += '<button type="button" data-a="take">Take into inventory</button><button type="button" data-a="close">Close</button></div>';
     return h;
@@ -532,7 +533,7 @@ FE.module(function (FE) {
       const c = priceOf(type); if (B().essence < c) break;
       B().essence -= c; B().bought[type] = (B().bought[type] || 0) + 1; addBuilding(type, el, false); got++;
     }
-    if (got) { if (FE.sfx) FE.sfx('build'); FE.render(); }
+    if (got) { if (FE.restore) FE.restore.onBuild(got); if (FE.sfx) FE.sfx('build'); FE.render(); }   // restoration Tier 3: 1-5% each
   }
   function buyNexus(el) {
     if (B().nexus[el]) return;
@@ -544,9 +545,10 @@ FE.module(function (FE) {
   }
   function upgradeNexus(el) {
     const lv = B().nexus[el], c = NEXUS_UP[lv];
-    if (!lv || lv >= NEXUS_MAX || !(FE.restore && FE.restore.milestone(el)) || B().essence < c) return;
+    if (!lv || lv >= NEXUS_MAX || !(FE.restore && FE.restore.nexusUp()) || B().essence < c) return;
     B().essence -= c; B().nexus[el]++; changed(); popSig = '';
-    FE.toast(`The ${el} nexus is now level ${B().nexus[el]}: more essence, and every synergy of the ${el} buildings is stronger.`, 5000);
+    if (FE.restore) FE.restore.onBuild(1);                                      // restoration Tier 3: 1-5%
+    FE.toast(`The ${el} nexus is now level ${B().nexus[el]}: more essence, and every ${el} synergy is stronger.`, 5000);
     if (FE.sfx) FE.sfx('discover');
     FE.render();
   }
@@ -586,7 +588,7 @@ FE.module(function (FE) {
       const lv = B().nexus[s.el];
       if (!lv) { const c = NEXUS_COST[nexusCount()]; return { cost: `${FE.fmt(c)} essence`, can: B().essence >= c, owned: 0 }; }
       if (lv >= NEXUS_MAX) return { cost: `level ${lv} (max)`, done: true, owned };
-      const ok = FE.restore && FE.restore.milestone(s.el), c = NEXUS_UP[lv];
+      const ok = FE.restore && FE.restore.nexusUp(), c = NEXUS_UP[lv];
       return { cost: ok ? `upgrade: ${FE.fmt(c)}` : `owned · level ${lv}`, can: ok && B().essence >= c, done: !ok, owned };
     }
     const c = priceOf(s.type), locked = !elOpen(s.el), k = TYPES[s.type].bulk && bulk > 1 ? ` (×${bulk})` : '';
@@ -637,7 +639,7 @@ FE.module(function (FE) {
     if (s.type === 'nexus') {
       const lv = B().nexus[s.el];
       if (!lv) h += `<br><span class="t-dim">Opens ${s.el} on layer 1, and the ${s.el} buildings. Each nexus you own makes the next one cost more.</span>`;
-      else if (lv < NEXUS_MAX) h += FE.restore && FE.restore.milestone(s.el) ? `<br><span class="t-dim">Level ${lv}. Click to upgrade: more essence, and stronger synergies for the ${s.el} buildings.</span>` : `<br><span class="t-dim">Level ${lv}. Upgrades open once ${s.el} has filled its 20% of the restoration bar.</span>`;
+      else if (lv < NEXUS_MAX) h += FE.restore && FE.restore.nexusUp() ? `<br><span class="t-dim">Level ${lv}. Click to upgrade: more essence, and stronger synergies for the ${s.el} buildings.</span>` : `<br><span class="t-dim">Level ${lv}. Upgrades open when the world reaches restoration Tier 3.</span>`;
     } else if (st.locked) h += `<br><span class="t-bad">Buy the ${s.el} nexus first: it opens the ${s.el} buildings.</span>`;
     else h += `<br><span class="t-dim">${st.owned ? `You own ${st.owned}. ` : ''}Click to buy${t.bulk && bulk > 1 ? ` up to ${bulk}` : ''}. It goes to the inventory: drag it onto the map.</span>`;
     return h;

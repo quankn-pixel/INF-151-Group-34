@@ -1,8 +1,8 @@
-/* worldmap.js - the mini-map: the planet in the top left corner, and how much of it you have put back.
+/* worldmap.js - the mini-map: the planet in the top right corner, and how much of it you have put back.
  *
  * It is a small live view of the same planet as the world page (restore.js), drawn by planet.js:
  *   the plates      one per battlefield (FE.MAPS). Scorched and cracked until its map is cleared, then alive. Gold: the next battle.
- *   the ring        the restoration bar, one quarter per element, in that element's colour.
+ *   the ring        the five tiers of restoration (restore.js): a tier done is full, the current tier fills in gold.
  * Click it to open the world page (to the right of layer 1), with the whole planet and the list of battlefields.
  *
  * It also remembers, in state.world, the largest vessel each element has grown and whether it has given a crystal (the forest
@@ -47,7 +47,6 @@ FE.module(function (FE) {
       todo: best < MAXT ? `Grow the ${k} vessel.` : gem ? '' : 'Extinguish the vessel for a crystal.' };
   }
   const tipHtml = a => `<b>${a.name}</b><span class="${a.cls}">${a.state}</span><br>${a.text}${a.todo ? `<br><span class="t-dim">${a.todo}</span>` : ''}`;
-  const restPct = () => FE.restore ? FE.restore.total() * 100 : 0;
 
   // ---------------------------------------------------------------- the small map, in the corner
   const btn = document.createElement('button');
@@ -65,10 +64,13 @@ FE.module(function (FE) {
     return true;
   }
   if (FE.tip) FE.tip(btn, () => {
-    const n = FE.MAPS.length, c = cleared();
-    return `<b>The world</b>${restPct().toFixed(1)}% restored by the elements.<br>${c} of ${n} battlefields taken back.`
+    const n = FE.MAPS.length, c = cleared(), RS = FE.restore;
+    const t = RS && RS.tier ? RS.tier() : 0, all = RS && RS.TIERS ? RS.TIERS.length : 0;
+    const head = !RS || !t ? '' : t > all ? 'The world is restored.<br>' : `Tier ${t} of ${all}: ${RS.TIERS[t - 1].name}, ${Math.floor(RS.progress() * 100)}%.<br>`;
+    return `<b>The world</b>${head}${c} of ${n} battlefields taken back.`
+      + (RS && RS.nextStep && t <= all ? `<br><span class="t-gold">Next: ${RS.nextStep()}</span>` : '')
       + `<br><span class="t-dim">Click to open the world.</span>`;
-  }, 'right');
+  }, 'left');
   btn.addEventListener('click', () => { if (!FE.modalOpen && !FE.collapsing && !(FE.combat && FE.combat.active)) FE.goto(5); });
   FE.showWorld = () => FE.goto(5);
 
@@ -81,14 +83,16 @@ FE.module(function (FE) {
     g.addColorStop(0, `rgba(110,160,255,${.12 + .3 * L.air})`); g.addColorStop(1, 'rgba(110,160,255,0)');
     c.fillStyle = g; c.beginPath(); c.arc(mid, mid, r * 1.35, 0, TAU); c.fill();
     if (!PL.draw(c, disc, mid, mid, r, { L, T, next: nextIdx() })) { c.fillStyle = '#0b0d14'; c.beginPath(); c.arc(mid, mid, r, 0, TAU); c.fill(); }
-    // the ring: each element's part of the restoration bar
-    const rr = s * .445, gap = .09, lw = Math.max(1.5, s * .022);
+    // the ring: the five tiers of restoration. Done: full, pale green. The current one: filled in gold, as far as it has come.
+    const RS = FE.restore, all = RS && RS.TIERS ? RS.TIERS.length : 5, t = RS && RS.tier ? RS.tier() : 1, pr = RS && RS.progress ? RS.progress() : 0;
+    const rr = s * .445, gap = .16, lw = Math.max(1.5, s * .022);
     c.lineCap = 'round'; c.lineWidth = lw;
-    IDS.forEach((k, i) => {
-      const a0 = -Math.PI / 2 + i * TAU / 4 + gap / 2, a1 = a0 + TAU / 4 - gap, f = FE.restore ? clamp(FE.restore.share(k), 0, 1) : 0, col = FE.PAL[k].glow;
-      c.strokeStyle = 'rgba(170,190,255,.13)'; c.beginPath(); c.arc(mid, mid, rr, a0, a1); c.stroke();
+    for (let i = 0; i < all; i++) {
+      const a0 = -Math.PI / 2 + i * TAU / all + gap / 2, a1 = a0 + TAU / all - gap, f = i + 1 < t ? 1 : i + 1 === t ? clamp(pr, 0, 1) : 0;
+      const col = i + 1 < t ? '#9fe8c0' : '#ffd36b';
+      c.strokeStyle = 'rgba(170,190,255,.14)'; c.beginPath(); c.arc(mid, mid, rr, a0, a1); c.stroke();
       if (f > .004) { c.strokeStyle = rgba(col, .95); c.shadowColor = col; c.shadowBlur = 6; c.beginPath(); c.arc(mid, mid, rr, a0, a0 + (a1 - a0) * f); c.stroke(); c.shadowBlur = 0; }
-    });
+    }
     c.lineCap = 'butt';
   }
 
@@ -105,7 +109,7 @@ FE.module(function (FE) {
   FE.render = function () {
     oldRender();
     track();
-    const off = FE.view === 3 || FE.view === 5 || !!(FE.combat && FE.combat.active);     // the battlefield needs the corner for Retreat; the world page is the big map
+    const off = FE.view === 3 || FE.view === 4 || FE.view === 5 || !!(FE.combat && FE.combat.active);   // the battlefield needs the corner for Retreat, the building map for its shop; the world page is the big map
     if (btn.hidden !== off) btn.hidden = off;
   };
   requestAnimationFrame(frame);

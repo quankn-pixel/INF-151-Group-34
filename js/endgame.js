@@ -1,10 +1,10 @@
 /* endgame.js - the story's spine. The player's goal is to take the whole surface back from what holds the dead planet.
  * Nothing cosmic is left in the game (no stars, no galaxy, no core to choose): the battles of layer 2 are the road.
  *   Breach the Surface   cleared -> the vessel scene moves from the cave to the dark forest on the surface (forest.js sceneMode)
- *   Settlement           cleared -> the last 20% of the restoration bar unlocks (restore.js won())
- *   the last map         cleared -> the story ends: a few lines of story, then the win screen (the last entry of FE.MAPS)
+ *   the last map         cleared -> the story ends: a few lines of story, then the win screen (the last entry of FE.MAPS,
+ *                        The Core). It also restores the world (restore.js), whatever the restoration tiers show.
  * State: FE.state.core = { got, ended, victory }, kept in step with FE.state.cleared:
- *   got = the surface is won, victory = the settlement is taken (the last 20% opens), ended = the last map is cleared.
+ *   got = the surface is won, victory = the settlement is taken, ended = the last map is cleared.
  * Merged from Jerry's build (the story spine) and henry/gold-master (the win screen). Load after combat.js and before ui.js. */
 FE.module(function (FE) {
   const $ = FE.$;

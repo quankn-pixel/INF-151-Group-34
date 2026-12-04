@@ -35,23 +35,27 @@ Or open `index.html` in a browser. No build step and no server needed.
      Healing Spring and Rhythm Drum (water), the Resonance Totem (earth), and the Great Foundry and War Banner (fire). Each
      building has its own synergy, and a synergy only works when the buildings touch (they share an edge; a corner is not
      enough). Two nexuses that touch both make more essence (Confluence).
-   - **Right of layer 1: the world** (click the mini-map in the top left corner, or press the right arrow). The bar fills slowly as each element
-     progresses, at most 20% per element. The last 20% opens when the Settlement is taken. Under it is the whole planet:
-     each battlefield is a plate of scorched, cracked land that comes back to life when its battle is won, and the living
-     land grows richer with the elements. The list on the right names every battlefield; point at one and the planet
-     turns it to the front. The next battle has a gold edge.
+   - **Right of layer 1: the world** (click the planet in the top right corner of layer 1, or press the right arrow). The world is restored in five tiers,
+     one after the other: 1 Structures (grow a vessel to tier 1, then tier 2; extinguish it for a crystal), 2 Combat (the
+     Outpost, then The Golem; research a golem), 3 Buildings (25% per nexus; buildings add 1-5% between nexuses; a level 3
+     nexus opens Tier 4), 4 Combat (The City, Awaken the Primordial; research a primordial) and 5 Goals (four placeholder
+     goals, 20% each, in any order). The bar shows the current tier and its milestones, the line under it says what to do
+     next, and the tiers and milestones have tooltips. Nexus upgrades open at Tier 3.
+     Under it is the whole planet: each battlefield is a plate of scorched, cracked land that comes back to life when its
+     battle is won. An element comes to the living land once it has given a crystal, and the next visit shows it filling the
+     world. The list on the right names every battlefield; point at one and the planet turns it to the front. The next
+     battle has a gold edge.
 3. **Combat.** Units fight on their own. The maps are Breach the Surface, The Surface 1/3 to 3/3, Outpost, then placeholder maps (Dead Winds, Desolate Seas, Shattered Mountains,
    Extinct Caldera, The Golem, Settlement, The Shoreline, The Army, The City, The Mountain Pass, The Temple, Wrath of the Dread Gods,
-   Awaken the Primordial and The Last Bastion). On a map with nothing to fight, your units simply walk to the right wall.
+   Awaken the Primordial, The Last Bastion and The Core). On a map with nothing to fight, your units simply walk to the right wall.
    Every battle opens with a travel intro: the map's story is written out while your army travels there (click to
    continue, Escape to skip). Maps without a written story show `<placeholder>`. The Golem gives a golem core and Awaken
    the Primordial opens the primordials. Units that die are lost, but they leave echoes for the skill tree.
-4. **The end.** Taking the Settlement opens the last 20% of the restoration bar. Clearing the last map (The Last
-   Bastion) ends the story: a few lines of story, then the win screen. There is no star core, galaxy or star path.
+4. **The end.** Clearing the last map (The Core) restores the world, whatever the restoration tiers show, and ends the story: a few lines of story, then the win screen. There is no star core, galaxy or star path.
 
 A new game starts with only the vessel on screen. The other parts come in one at a time, each with a short hint. Put the
-pointer on a build, a store, a tab or a button to read what it does. The mini-map in the top left corner is a small view of
-the same planet; its ring shows what each element has restored.
+pointer on a build, a store, a tab or a button to read what it does. The planet in the top right corner of layer 1 is a small view of
+the world; its ring shows the five tiers of restoration.
 
 Keys: `a`, `w`, `e`, `f` build momentum on the element you are on, or switch to another open element. Up and down arrows
 move between layer 1 and the army; left and right arrows move between the buildings, the army and the restoration page.

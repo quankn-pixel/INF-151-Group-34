@@ -218,7 +218,9 @@ FE.module(function (FE) {
     Object.assign({ id: 'temple', name: 'The Temple', title: 'Temple Taken', enemies: [bigWall(10000, 5.5, { runes: true })], placeholder: true, reward: true }, BIG),
     Object.assign({ id: 'wrath', name: 'Wrath of the Dread Gods', title: 'Dread Gods Defied', enemies: [], placeholder: true, reward: true }, BIG),
     Object.assign({ id: 'primordial', name: 'Awaken the Primordial', title: 'Primordial Slain', enemies: [{ type: 'primordial', x: .5, dy: 0 }], placeholder: true, reward: true, gives: 'primordials' }, BIG),
-    Object.assign({ id: 'bastion', name: 'The Last Bastion', title: 'Last Bastion Fallen', enemies: [bigWall(50000, 6.5)], placeholder: true, reward: true }, BIG)
+    Object.assign({ id: 'bastion', name: 'The Last Bastion', title: 'Last Bastion Fallen', enemies: [bigWall(50000, 6.5)], placeholder: true, reward: true }, BIG),
+    // the final battle (a placeholder): clearing it restores the world (restore.js) and wins the game (endgame.js, the last map)
+    Object.assign({ id: 'thecore', name: 'The Core', title: 'The Core Taken', enemies: [bigWall(100000, 7.5, { runes: true })], placeholder: true, reward: true }, BIG)
   ];
   // The Echoes skill tree, in three layers (bottom to top). x, y in a 100 x 100 box. req = the skill that must be bought first;
   // reqAny = any one of these. golem / prim = the unit type the skill opens. A layer with `need` stays locked (and so does every
