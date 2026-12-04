@@ -1,20 +1,17 @@
-/* restore.js - layer 2, to the right of the army: the restoration of the world. A glowing planet in the top right corner of the
- * army page opens it.
+/* restore.js - layer 1, to the right of the forest: the restoration of the world. A glowing planet in the top right corner of the
+ * forest page opens it (once a vessel has grown for the first time).
  *
  * The bar at the top is the world's restoration. It fills by itself, very slowly. Each element fills its own part of it, at a
  * rate set by how far that element has come (SCORE: builds bought, vessels grown and put out, the largest vessel, its nexus and
  * the buildings of that element on the map). One element can fill at most 20% of the bar, so every element has to be raised.
- * The last 20% is locked until the war is won (the heart of the galaxy taken, or the final boss beaten at your star: endgame.js);
+ * The last 20% is locked until the settlement is taken (the Settlement battle cleared);
  * after that, each element may fill 5% more. When an element has filled its 20%, its nexus can be upgraded (buildings.js).
  *
  * Under the bar, a round window looks at the whole planet from space. It starts barren and comes to life with the elements:
  *   earth  richer rock and soil, more relief        water  seas rise and turn blue
  *   fire   the ice caps melt back, warm highlands    air    an atmosphere, then clouds
  *   earth + water: forests. water + air: rain clouds. fire + air: auroras.
- * The zoom bar on the right starts all the way in. Zoom out to see the mechanical shell of the dead star behind the planet; it
- * burns again if the player chose to resurrect their star with the star core.
- *
- * FE.restore: share(el) (0 .. 1.25 of the element's 20%), total() (0 .. 1), milestone(el), danger() (1 .. 10, for endgame.js).
+ * FE.restore: share(el) (0 .. 1.25 of the element's 20%), total() (0 .. 1), milestone(el).
  * Load after buildings.js and before onboard.js. */
 FE.module(function (FE) {
   const $ = FE.$, TAU = Math.PI * 2, IDS = FE.ELEMENTS.map(e => e.id), FOR = FE.forest;
@@ -26,7 +23,7 @@ FE.module(function (FE) {
   const rgba = (h, a) => { const [r, g, b] = rgb(h); return `rgba(${r},${g},${b},${a})`; };
 
   // ---------------------------------------------------------------- numbers
-  const PART = .2, BONUS = .05;                       // each element's part of the bar, and what it may add after the war is won
+  const PART = .2, BONUS = .05;                       // each element's part of the bar, and what it may add after the settlement is taken
   const RATE = 1 / 260000, POW = .75;                 // share of an element's part filled per second = RATE x score^POW
   const SCORE = { buys: 1, grows: 5, ext: 30, best: 20, nexus: 25, bld: 4 };
 
@@ -36,7 +33,7 @@ FE.module(function (FE) {
   FE.freshState = () => Object.assign(oldFresh(), { rest: blank() });
   if (!FE.state.rest) FE.state.rest = blank();
   const R = () => FE.state.rest || (FE.state.rest = blank());
-  const won = () => !!(FE.endgame && FE.endgame.victory());
+  const won = () => !!(FE.state.cleared && FE.state.cleared.settlement);       // the settlement is taken
   const cap = () => won() ? 1 + BONUS / PART : 1;     // how much of its part an element may fill (1 = 20%, 1.25 = 25%)
   function score(k) {
     const st = FOR.stat(k) || { buys: 0, grows: 0, ext: 0, best: 0 };
@@ -54,8 +51,8 @@ FE.module(function (FE) {
   // ---------------------------------------------------------------- page and styles
   const css = document.createElement('style');
   css.textContent = `
-#pageR{background:#010208;color:#e9eefc;transform:translate(100%,100%)}
-#pages[data-view="0"] #pageR{transform:translateX(100%)}#pages[data-view="1"] #pageR{transform:translate(100%,200%)}
+#pageR{background:#010208;color:#e9eefc;transform:translateX(100%)}
+#pages[data-view="1"] #pageR{transform:translate(100%,200%)}#pages[data-view="2"] #pageR{transform:translate(100%,100%)}#pages[data-view="3"] #pageR{transform:translateY(100%)}
 #pages[data-view="4"] #pageR{transform:translateX(200%)}#pages[data-view="5"] #pageR{transform:none}
 #pages[data-view="5"] #page2{transform:translate(-100%,-100%)}#pages[data-view="5"] #pageF{transform:translateX(-100%)}#pages[data-view="5"] #page1{transform:translate(-100%,-200%)}#pages[data-view="5"] #page3{transform:translateY(-100%)}
 #rs-cv{position:absolute;inset:0;width:100%;height:100%}
@@ -67,8 +64,6 @@ FE.module(function (FE) {
 .rs-ticks{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 calc(20% - 1px),rgba(255,255,255,.25) calc(20% - 1px) 20%)}
 .rs-els{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;font-size:.88em;color:#aab4d8}
 .rs-els span b{font-weight:normal;color:var(--c)}.rs-els span.full b::after{content:" \\2713"}
-.rs-zoom{position:absolute;right:22px;top:50%;transform:translateY(-50%);z-index:2;display:flex;flex-direction:column;align-items:center;gap:8px;color:#8d9bc4;font-size:.75em;letter-spacing:.1em;text-transform:uppercase}
-.rs-zoom input{writing-mode:vertical-lr;width:22px;height:min(44vh,320px);accent-color:#aebcff;cursor:pointer}
 .rs-info{position:absolute;left:24px;bottom:52px;z-index:2;max-width:min(26em,40vw);font-size:.88em;line-height:1.45;color:#aab4d8;text-shadow:0 0 8px #000}
 #rs-go{position:absolute;right:16px;top:12px;z-index:7;width:58px;height:58px;padding:0;border:0;border-radius:50%;cursor:pointer;background:transparent}
 #rs-go canvas{width:100%;height:100%;display:block;border-radius:50%;pointer-events:none}
@@ -82,7 +77,6 @@ body[data-view="0"] #sc-btn{right:92px}
   page.className = 'page'; page.id = 'pageR'; page.setAttribute('aria-label', 'the restoration of the world'); page.setAttribute('aria-hidden', 'true'); page.inert = true;
   page.innerHTML = `<canvas id="rs-cv" aria-hidden="true"></canvas>
     <header class="rs-top"><h2>The World, Restored <span id="rs-pct"></span></h2><div class="rs-bar" id="rs-bar"></div><div class="rs-els" id="rs-els"></div></header>
-    <div class="rs-zoom"><span>in</span><input type="range" id="rs-zoom" min="0" max="100" value="0" aria-label="zoom out from the planet"><span>out</span></div>
     <p class="rs-info" id="rs-info"></p>
     <button class="side-nav left" id="rs-back" type="button">&#9664; layer 1</button>`;
   $('pages').appendChild(page);
@@ -93,9 +87,10 @@ body[data-view="0"] #sc-btn{right:92px}
   $('rs-back').addEventListener('click', () => FE.goto(0));
   if (FE.tip) FE.tip(btn, () => `<b>The world</b>${(total() * 100).toFixed(2)}% restored.<br><span class="t-dim">See the planet you are bringing back to life, and how much each element has done.</span>`, 'left');
 
+  const unlocked = () => !!(FE.bld && FE.bld.open());
   const oldGoto = FE.goto;
   FE.goto = function (v, instant) {
-    if (v === 5 && !FE.state.layer2) return;
+    if (v === 5 && !unlocked()) return;
     oldGoto.call(this, v, instant);
     if (FE.view !== v) return;
     page.inert = v !== 5; page.setAttribute('aria-hidden', String(v !== 5));
@@ -109,7 +104,7 @@ body[data-view="0"] #sc-btn{right:92px}
     $('rs-pct').textContent = `${(t * 100).toFixed(2)}%`;
     let x = 0, bar = '';
     IDS.forEach(k => { const w = Math.min(share(k), c) * PART * 100; bar += `<i style="left:${x}%;width:${w}%;background:linear-gradient(90deg,${FE.PAL[k].mid},${FE.PAL[k].glow});box-shadow:0 0 12px ${FE.PAL[k].glow}"></i>`; x += w; });
-    bar += '<div class="rs-ticks"></div>' + (won() ? '' : '<div class="lock">locked until the war is won</div>');
+    bar += '<div class="rs-ticks"></div>' + (won() ? '' : '<div class="lock">locked until the settlement is taken</div>');
     const els = IDS.map(k => {
       const s = Math.min(share(k), c) * PART * 100, per = rateOf(k) * PART * 100 * 3600, full = share(k) >= c;
       return `<span class="${full ? 'full' : ''}" style="--c:${FE.PAL[k].glow}" data-el="${k}"><b>${k}</b> ${s.toFixed(2)}% of ${(c * PART * 100).toFixed(0)}%${full ? '' : per > 0 ? ` · +${per.toFixed(2)}% an hour` : ' · not started'}</span>`;
@@ -120,7 +115,7 @@ body[data-view="0"] #sc-btn{right:92px}
     if (lv.earth > .05) parts.push('the rock grows richer'); if (lv.water > .05) parts.push('seas gather'); if (lv.fire > .05) parts.push('the ice draws back');
     if (lv.air > .05) parts.push('air thickens'); if (Math.min(lv.earth, lv.water) > .15) parts.push('forests take root');
     const info = (parts.length ? `The planet stirs: ${parts.join(', ')}.` : 'The planet is barren, dry and cold. Nothing lives on it yet.')
-      + ` Danger to your star: tier ${danger()} of 10.` + (won() ? ' The war is won: each element may now fill 5% more.' : ' The last 20% opens when the war is won.');
+      + (won() ? ' The settlement is taken: each element may now fill 5% more.' : ' The last 20% opens when the settlement is taken.');
     if ($('rs-info').textContent !== info) $('rs-info').textContent = info;
   }
   if (FE.tip) FE.tip($('rs-els'), (el, t) => {
@@ -198,8 +193,8 @@ body[data-view="0"] #sc-btn{right:92px}
       pix.push(py * n + px, Math.floor((lat / Math.PI + .5) * (TH - 1)), (lon / TAU + .5) * TW, .1 + .9 * light, clamp((1 - Math.sqrt(r2)) * n * .5, 0, 1), nz);
     }
   }
-  function paintPlanet(rot, L, lit) {
-    const d = img.data, cl = clamp(L.air * .8 + L.water * .5 - .25, 0, .9), cr = rot * 1.25, sun = lit ? 1.15 : 1;
+  function paintPlanet(rot, L) {
+    const d = img.data, cl = clamp(L.air * .8 + L.water * .5 - .25, 0, .9), cr = rot * 1.25, sun = 1;
     for (let i = 0; i < pix.length; i += 6) {
       const p = pix[i], row = pix[i + 1], u = ((Math.floor(pix[i + 2] + rot) % TW) + TW) % TW, sh = pix[i + 3] * sun, edge = pix[i + 4];
       const k = row * TW + u;
@@ -212,40 +207,9 @@ body[data-view="0"] #sc-btn{right:92px}
     pctx.putImageData(img, 0, 0);
   }
 
-  // ---------------------------------------------------------------- the dead star: a mechanical shell, dark or burning
-  function drawStar(c, x, y, r, lit, T) {
-    c.save(); c.translate(x, y);
-    if (lit) {
-      c.globalCompositeOperation = 'lighter';
-      let g = c.createRadialGradient(0, 0, r * .2, 0, 0, r * 3.2); g.addColorStop(0, 'rgba(255,220,150,.7)'); g.addColorStop(1, 'rgba(255,140,60,0)'); c.fillStyle = g; c.fillRect(-r * 3.2, -r * 3.2, r * 6.4, r * 6.4);
-      c.globalCompositeOperation = 'source-over';
-      g = c.createRadialGradient(-r * .3, -r * .3, r * .1, 0, 0, r); g.addColorStop(0, '#fffbe8'); g.addColorStop(.6, '#ffd36b'); g.addColorStop(1, '#f2683a'); c.fillStyle = g;
-    } else {
-      const g = c.createRadialGradient(-r * .3, -r * .3, r * .1, 0, 0, r); g.addColorStop(0, '#2a2230'); g.addColorStop(1, '#0c0a10'); c.fillStyle = g;
-    }
-    c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill();
-    if (!lit) for (let i = 0; i < 9; i++) {                                     // embers in the cracks of a dead star
-      const a = hs(i, 3) * TAU, d = r * .8 * Math.sqrt(hs(i, 4)), pu = .4 + .6 * Math.pow(Math.sin(T * (.5 + hs(i, 5)) + i) * .5 + .5, 3);
-      c.fillStyle = `rgba(255,${90 + 60 * hs(i, 6) | 0},60,${.25 * pu})`; c.beginPath(); c.arc(Math.cos(a) * d, Math.sin(a) * d, r * .04, 0, TAU); c.fill();
-    }
-    // the construct: plates and girders wrapped round the star, and rings that turn
-    c.strokeStyle = lit ? 'rgba(40,24,10,.85)' : 'rgba(120,130,160,.32)'; c.lineWidth = Math.max(1, r * .02);
-    for (let i = -3; i <= 3; i++) { c.beginPath(); c.ellipse(0, 0, r, r * Math.abs(i) / 3.4 + .01, 0, 0, TAU); c.stroke(); }
-    for (let i = 0; i < 6; i++) { c.beginPath(); c.ellipse(0, 0, r * Math.abs(Math.cos(i * Math.PI / 6 + T * .05)) + .01, r, 0, 0, TAU); c.stroke(); }
-    c.fillStyle = lit ? 'rgba(30,18,8,.8)' : 'rgba(60,64,84,.9)';
-    for (let i = 0; i < 14; i++) { const a = hs(i, 8) * TAU, d = r * .7 * Math.sqrt(hs(i, 9)), s = r * (.08 + .07 * hs(i, 10)); c.save(); c.translate(Math.cos(a) * d, Math.sin(a) * d); c.rotate(a); c.fillRect(-s, -s * .4, s * 2, s * .8); c.restore(); }
-    c.strokeStyle = lit ? 'rgba(255,200,120,.5)' : 'rgba(150,160,190,.3)'; c.lineWidth = Math.max(1.5, r * .035);
-    [[1.35, .28, T * .08], [1.6, .2, -T * .05]].forEach(([k, f, rot]) => { c.save(); c.rotate(.3); c.beginPath(); c.ellipse(0, 0, r * k, r * k * f, 0, 0, TAU); c.stroke();
-      for (let j = 0; j < 8; j++) { const a = rot + j * TAU / 8; c.fillStyle = c.strokeStyle; c.fillRect(Math.cos(a) * r * k - 3, Math.sin(a) * r * k * f - 3, 6, 6); } c.restore(); });
-    c.restore();
-  }
-
   // ---------------------------------------------------------------- one frame
-  const cv = $('rs-cv'), ctx = cv.getContext('2d'), zoomEl = $('rs-zoom');
-  let W = 0, H = 0, dpr = 1, rot = 0, T = 0, last = performance.now(), zoom = 0, zoomT = 0, bg = null;
-  zoomEl.addEventListener('input', () => { zoomT = zoomEl.value / 100; });
-  cv.addEventListener('wheel', e => { e.preventDefault(); zoomT = clamp(zoomT + e.deltaY * .0012, 0, 1); zoomEl.value = Math.round(zoomT * 100); }, { passive: false });
-  page.addEventListener('wheel', e => { if (e.target === cv || e.target === zoomEl) return; e.preventDefault(); zoomT = clamp(zoomT + e.deltaY * .0012, 0, 1); zoomEl.value = Math.round(zoomT * 100); }, { passive: false });
+  const cv = $('rs-cv'), ctx = cv.getContext('2d');
+  let W = 0, H = 0, dpr = 1, rot = 0, T = 0, last = performance.now(), bg = null;
   function makeBg() {
     bg = document.createElement('canvas'); bg.width = Math.round(W * dpr); bg.height = Math.round(H * dpr);
     const c = bg.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -256,25 +220,21 @@ body[data-view="0"] #sc-btn{right:92px}
     requestAnimationFrame(frame);
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     if (FE.view !== 5 || document.hidden) { drawIcon(dt); return; }
-    T += dt; rot += dt * 3.2; zoom += (zoomT - zoom) * Math.min(1, dt * 5);
+    T += dt; rot += dt * 3.2;
     const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
     if (w !== W || h !== H) { W = w; H = h; dpr = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); bg = null; }
     if (!bg) makeBg();
-    const c = ctx, L = levels(), lit = !!(FE.state.core && FE.state.core.path === 'forge');
+    const c = ctx, L = levels();
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.drawImage(bg, 0, 0, W, H);
     // the orb: a round window, below the bar, as large as the page allows
     const top = 130, ox = W / 2, oy = top + (H - top - 40) / 2, OR = Math.max(80, Math.min(W * .4, (H - top - 50) / 2));
     c.save(); c.beginPath(); c.arc(ox, oy, OR, 0, TAU); c.clip();
     c.fillStyle = '#000005'; c.fillRect(ox - OR, oy - OR, OR * 2, OR * 2);
-    for (let i = 0; i < 160; i++) { const sx = ox + (hs(i, 11) * 2 - 1) * OR, sy = oy + (hs(i, 12) * 2 - 1) * OR; c.fillStyle = `rgba(255,255,255,${(.15 + .5 * hs(i, 13)) * (.3 + .7 * zoom)})`; c.fillRect(sx, sy, 1.2, 1.2); }
-    const z = zoom, pr = OR * lerp(.86, .2, z), px = ox + OR * lerp(0, .42, z), py = oy + OR * lerp(0, .32, z);
-    if (z > .02) {                                                               // the star behind the planet
-      const sr = OR * lerp(1.6, .42, z), sx = ox + OR * lerp(-1.4, -.22, z), sy = oy + OR * lerp(-1.3, -.18, z);
-      c.globalAlpha = clamp(z * 2.5, 0, 1); drawStar(c, sx, sy, sr, lit, T); c.globalAlpha = 1;
-    }
-    const n = Math.min(260, Math.max(120, Math.round(pr * 2 * Math.min(dpr, 1.25) / 20) * 20));      // (in steps, so zooming does not remake the disc every frame)
+    for (let i = 0; i < 160; i++) { const sx = ox + (hs(i, 11) * 2 - 1) * OR, sy = oy + (hs(i, 12) * 2 - 1) * OR; c.fillStyle = `rgba(255,255,255,${(.15 + .5 * hs(i, 13)) * .3})`; c.fillRect(sx, sy, 1.2, 1.2); }
+    const pr = OR * .86, px = ox, py = oy;
+    const n = Math.min(260, Math.max(120, Math.round(pr * 2 * Math.min(dpr, 1.25) / 20) * 20));      // (in steps, so a resize does not remake the disc every frame)
     if (n !== PN) makeDisc(n);
-    paintSurface(L); paintPlanet(rot, L, lit);
+    paintSurface(L); paintPlanet(rot, L);
     c.globalCompositeOperation = 'lighter';                                      // the air's glow round the planet
     if (L.air > .02) { const g = c.createRadialGradient(px, py, pr * .95, px, py, pr * 1.18); g.addColorStop(0, `rgba(110,170,255,${.45 * L.air})`); g.addColorStop(1, 'rgba(110,170,255,0)'); c.fillStyle = g; c.beginPath(); c.arc(px, py, pr * 1.2, 0, TAU); c.fill(); }
     if (L.air > .3 && L.fire > .3) { c.strokeStyle = `rgba(120,255,180,${.18 * Math.min(L.air, L.fire) * (.6 + .4 * Math.sin(T * 1.3))})`; c.lineWidth = pr * .04; c.beginPath(); c.ellipse(px - pr * .05, py - pr * .62, pr * .45, pr * .12, -.3, Math.PI * 1.05, Math.PI * 1.95); c.stroke(); }   // auroras
@@ -321,7 +281,7 @@ body[data-view="0"] #sc-btn{right:92px}
   const oldRender = FE.render;
   FE.render = function () {
     oldRender();
-    btn.hidden = !FE.state.layer2;                                               // it stays on layer 1 (and slides away with it), so it never blinks out between layers
+    btn.hidden = !unlocked();                                                   // opens once a vessel has grown; it stays on layer 1 (and slides away with it)
   };
   requestAnimationFrame(frame);
 });

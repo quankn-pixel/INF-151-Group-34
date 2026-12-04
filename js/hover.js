@@ -108,7 +108,7 @@ FE.module(function (FE) {
         const e = F().els[id], on = F().cur === id;
         const fl = FOR.flow(id);
         return `<b>${id} ${kbd(key(id))}</b>${FOR.vname(id, e.tier)}, tier ${e.tier} of ${FOR.MAX_T}<br>${fmt(e.count)} held · +${fmt(FOR.rate(id))}/s`
-          + (on ? `<br>momentum ×${FOR.momMult(id).toFixed(2)}: click the ${FOR.isStar() ? 'star' : 'vessel'} to raise it` : '') + `<br>production ×${FOR.mult(id).toFixed(1)}`
+          + (on ? `<br>momentum ×${FOR.momMult(id).toFixed(2)}: click the vessel to raise it` : '') + `<br>production ×${FOR.mult(id).toFixed(1)}`
           + (e.gems > 0 || fl.take > 0 ? `<br>${fmt(e.gems)} ${FOR.gemName(id)} · refiners +${fmt(fl.gems)}/s · catalysts +${fmt(fl.out)} ${id}/s` : '')
           + `<br><span class="t-dim">${FOR.TRAITS[id].text}</span>`
           + (cur && !on ? `<br><span class="t-dim">Click, or press ${kbd(key(id))}, to go to this element.</span>` : '');
@@ -125,7 +125,7 @@ FE.module(function (FE) {
     FE.tip($('fz-ext'), () => {
       const el = F().cur, e = F().els[el], n = FOR.yieldOf(e.tier);
       const w = FOR.extWord();
-      return `<b>${w[0].toUpperCase() + w.slice(1)}</b>You get ${plural(n, el + ' crystal')}.<br><span class="t-bad">You lose this ${FOR.isStar() ? 'star' : 'vessel'}, the ${el} you hold and all ${el} builds.</span><br>`
+      return `<b>${w[0].toUpperCase() + w.slice(1)}</b>You get ${plural(n, el + ' crystal')}.<br><span class="t-bad">You lose this vessel, the ${el} you hold and all ${el} builds.</span><br>`
         + (e.tier < FOR.MAX_T ? `A tier ${FOR.MAX_T} vessel gives ${FOR.yieldOf(FOR.MAX_T)} crystals.<br>` : '')
         + '<span class="t-dim">Crystals make units on layer 2. Click two times to confirm.</span>';
     });

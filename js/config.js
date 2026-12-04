@@ -186,6 +186,8 @@ FE.module(function (FE) {
     brute:   { r: 2.3, hp: 10, atk: 1, every: 1, reach: 1.2, aggro: 9,  speed: 5, weapon: 'club' },
     stick:   { r: 1.4, hp: 4,  atk: 1, every: 1, reach: .9,  aggro: 9,  speed: 7, weapon: 'stick' },
     mage:    { r: 1.5, hp: 4,  atk: 2, every: 3, range: 20,  aggro: 20, speed: 0, ranged: true },
+    // The Primordial: the ancient thing that has held this planet since it died. One huge, slow, hard-hitting body.
+    primordial: { r: 9, hp: 1500, atk: 12, every: 2.5, reach: 3, aggro: 40, speed: 2, weapon: 'club' },
     giant:   { r: 4.4, hp: 100, atk: 4, every: 2, reach: 2,  aggro: 12, speed: 3, weapon: 'club' },
     // placeholder bosses: the golem is twice as big as the giant (500 health, 10 damage), the primordial twice as big again (10,000 health, 100 damage)
     golem:   { r: 8.8, hp: 500, atk: 10, every: 2, reach: 4, aggro: 24, speed: 3, weapon: 'club' },
@@ -283,18 +285,23 @@ FE.module(function (FE) {
   // reqAny = any one of these. golem / prim = the unit type the skill opens. A layer with `need` stays locked (and so does every
   // layer above it) until that map is cleared: golems wait for The Golem, primordials for Awaken the Primordial.
   FE.SKILL_LAYERS = [
-    { n: 1, name: 'Echoes', y0: 80, y1: 100 },
-    { n: 2, name: 'Golems', y0: 34, y1: 80, need: 'golem' },
-    { n: 3, name: 'Primordials', y0: 0, y1: 34, need: 'primordial' }
+    { n: 1, name: 'Echoes', y0: 62, y1: 100 },
+    { n: 2, name: 'Golems', y0: 28, y1: 62, need: 'golem' },
+    { n: 3, name: 'Primordials', y0: 0, y1: 28, need: 'primordial' }
   ];
   const GOLEM_X = { earth: 14, fire: 38, water: 62, air: 86 };
   FE.SKILLS = [
-    { id: 'prod', name: '2x All Production',         cost: 1,  req: null,   layer: 1, x: 58, y: 91, desc: 'all production x2' },
-    { id: 'dbl',  name: 'Double Crystal Generation', cost: 3,  req: 'prod', layer: 1, x: 18, y: 91, desc: 'every vessel drops double crystals' }
-  ].concat(FE.GOLEMS.map(g => ({ id: 'g-' + g.id, name: g.name, cost: 100, req: 'prod', layer: 2, x: GOLEM_X[g.id], y: 66, golem: g.id,
+    { id: 'prod', name: '2x All Production',         cost: 1,  req: null,   layer: 1, x: 38, y: 91, desc: 'all production x2' },
+    { id: 'dbl',  name: 'Double Crystal Generation', cost: 3,  req: 'prod', layer: 1, x: 14, y: 91, desc: 'every vessel drops double crystals' },
+    // the building map branch (Jerry): layer 1, to the left of the forest
+    { id: 'bess',   name: 'Essence Veins',     cost: 2, req: 'prod',   layer: 1, x: 62, y: 91, desc: 'nexuses make 50% more essence' },
+    { id: 'bcheap', name: 'Master Builders',   cost: 4, req: 'bess',   layer: 1, x: 62, y: 72, desc: 'buildings cost 15% less essence' },
+    { id: 'bamp',   name: 'Resonant Alloys',   cost: 6, req: 'bcheap', layer: 1, x: 86, y: 72, desc: 'amplifiers amplify by 1.3 instead of 1.2' },
+    { id: 'bland',  name: 'Surveyors',         cost: 5, req: 'bcheap', layer: 1, x: 86, y: 91, desc: 'expanding the building map costs half' }
+  ].concat(FE.GOLEMS.map(g => ({ id: 'g-' + g.id, name: g.name, cost: 100, req: 'prod', layer: 2, x: GOLEM_X[g.id], y: 52, golem: g.id,
     desc: `${g.hp} health · ${g.heal ? `heals ${g.heal}` : `${g.atk} damage`}${g.shield ? ` · ${g.shield} shield` : ''}` })))
-    .concat([{ id: 'gslot', name: 'Golem Slot', cost: 200, reqAny: FE.GOLEMS.map(g => 'g-' + g.id), layer: 2, x: 50, y: 44, desc: '+1 golem core' }])
-    .concat(FE.PRIMS.map(p => ({ id: 'p-' + p.id, name: p.name, cost: 1000, req: 'gslot', layer: 3, x: GOLEM_X[p.id], y: 16, prim: p.id,
+    .concat([{ id: 'gslot', name: 'Golem Slot', cost: 200, reqAny: FE.GOLEMS.map(g => 'g-' + g.id), layer: 2, x: 50, y: 36, desc: '+1 golem core' }])
+    .concat(FE.PRIMS.map(p => ({ id: 'p-' + p.id, name: p.name, cost: 1000, req: 'gslot', layer: 3, x: GOLEM_X[p.id], y: 13, prim: p.id,
       desc: { earth: 'Earth. A craggy giant that jabs', fire: 'Fire. A living sun that throws fire', air: 'Air. A storm; all units 20% faster', water: 'Water. Orbs; all units double health' }[p.id] })));
 
   FE.ICONS = {

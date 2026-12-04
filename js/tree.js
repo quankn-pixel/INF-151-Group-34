@@ -44,7 +44,7 @@ FE.module(function (FE) {
     box.appendChild(svg);
     FE.SKILLS.forEach(s => {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'node' + (s.layer > 1 ? ' small' : ''); b.id = 'node-' + s.id;
+      b.type = 'button'; b.className = 'node small'; b.id = 'node-' + s.id;   // every layer uses small nodes: layer 1 has the building branch too
       if (s.golem || s.prim) b.dataset.el = s.golem || s.prim;
       b.style.left = s.x + '%'; b.style.top = s.y + '%';
       b.innerHTML = `<span class="n-name">${s.name}</span><span class="n-desc">${s.desc}</span><span class="n-cost"></span>`;

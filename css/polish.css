@@ -106,7 +106,7 @@
 .unit.big .u-name::before { width: 13px; height: 13px; border-radius: 2px; }
 
 /* ---- the skill tree's layers (tree.js) ---- */
-.tree { min-height: 470px; }
+.tree { min-height: 540px; }
 .tlayer { position: absolute; left: 0; right: 0; border-top: 1px solid rgba(170, 190, 255, .12); pointer-events: none; }
 #tlay-3 { border-top: 0; }
 .tl-name { position: absolute; left: 0; top: 4px; color: #56628a; font-size: .72em; letter-spacing: .14em; text-transform: uppercase; }
@@ -144,3 +144,6 @@
 .trip-btn:focus-visible { outline: 2px solid #7f8cff; outline-offset: 2px; }
 .trip-btn.hide { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .trip-letter .c.on { animation: none; } }
+
+/* the left column of the army page scrolls when it is taller than the window (Jerry) */
+.l2-left { overflow-y: auto; }

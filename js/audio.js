@@ -14,7 +14,7 @@ FE.module(function (FE) {
   // several files plays one of them at random. gap: the shortest time between two plays, in seconds (holding the mouse
   // gathers ten times a second). ----
   const SOUNDS = {
-    gather:   { files: ['gather1', 'gather2', 'gather3'], vol: 0.2, gap: 0.06 },
+    gather:   { files: ['gather1', 'gather2', 'gather3'], vol: 0.2, gap: 0.11, low: true },
     build:    { files: ['build1', 'build2'], vol: 0.55 },   // any build, unit or upgrade
     discover: { files: ['discover'], vol: 0.5 },            // a fusion, a skill, a quest done
     condense: { files: ['condense'], vol: 0.6 },            // a vessel grows, a star condenses
@@ -23,12 +23,15 @@ FE.module(function (FE) {
     defeat:   { files: ['defeat'], vol: 0.35 },             // a battle won
     raid:     { files: ['raid'], vol: 0.55 },               // a battle or a quest lost
     end:      { files: ['end'], vol: 0.7 },                 // the star core, the ending
-    ui:       { files: ['ui'], vol: 0.25 }                  // links, tabs, panel buttons
+    ui:       { files: ['ui'], vol: 0.25, gap: 0.08, low: true }   // links, tabs, panel buttons
   };
   // background music: "Cathedral in the forest" by congusbongus (OpenGameArt, CC0), a seamless loop
   const MUSIC = { file: 'audio/music.mp3', vol: 0.3, fadeIn: 3 };   // fadeIn in seconds
   const SOUND_KEY = 'four-elements-sound-v1', MUSIC_KEY = 'four-elements-music-v1', VOL_KEY = 'four-elements-volume-v1';
-  const COPIES = 4;
+  // Spam-clicking used to distort the sound: a playing copy was restarted (a pop), copies were cloned in the middle of play (a stall that
+  // also glitched the music), and many loud copies added up past full scale. Now every copy is made up front, a copy is never restarted,
+  // at most MAX_VOICES play at once (the quiet, frequent sounds give way first), and each extra voice lowers the rest a little.
+  const COPIES = 4, MAX_VOICES = 6, LOW_VOICES = 3;
 
   const pools = {}, lastPlay = {};
   let on = true;
@@ -43,21 +46,23 @@ FE.module(function (FE) {
     const a = new Audio(`audio/${f}.wav`);
     a.preload = 'auto';
     pools[f] = [a];
+    for (let i = 1; i < COPIES; i++) { const c = a.cloneNode(); c.preload = 'auto'; pools[f].push(c); }
   }));
+  const idle = a => a.paused || a.ended;
+  const voices = () => { let n = 0; for (const k in pools) for (const a of pools[k]) if (!idle(a)) n++; return n; };
 
   FE.sfx = function (name) {
     const snd = SOUNDS[name], now = performance.now();
     if (!on || !snd || document.hidden || !vol.sound) return;
     if (snd.gap && now - (lastPlay[name] || 0) < snd.gap * 1000) return;
-    lastPlay[name] = now;
     const f = snd.files[Math.floor(Math.random() * snd.files.length)], pool = pools[f];
-    let a = pool.find(x => x.paused);
-    if (!a) {
-      if (pool.length < COPIES) { a = pool[0].cloneNode(); pool.push(a); }
-      else a = pool.reduce((x, y) => x.currentTime > y.currentTime ? x : y);   // restart the one furthest along
-    }
-    a.volume = snd.vol * vol.sound;
-    a.currentTime = 0;
+    const n = voices();
+    if (n >= MAX_VOICES || (snd.low && n >= LOW_VOICES)) return;                // too many at once: drop this one rather than distort
+    const a = pool.find(idle);
+    if (!a) return;                                                             // every copy is busy: never restart one that is playing
+    lastPlay[name] = now;
+    a.volume = Math.min(1, snd.vol * vol.sound / (1 + .3 * n));
+    try { a.currentTime = 0; } catch (e) {}
     const p = a.play();
     if (p) p.catch(() => {});   // before the first click on the page the browser may refuse: just stay quiet
   };
@@ -70,8 +75,10 @@ FE.module(function (FE) {
   let musicOn = true, fade = 0;
   const musicTop = () => MUSIC.vol * vol.music;
   try { musicOn = localStorage.getItem(MUSIC_KEY) !== 'off'; } catch (e) {}
+  let musicTry = 0;
   function playMusic() {
     if (!musicOn || document.hidden || !music.paused) return;
+    const t = performance.now(); if (t - musicTry < 800) return; musicTry = t;       // a click storm must not keep restarting the fade
     clearInterval(fade);
     music.volume = 0;
     const p = music.play();

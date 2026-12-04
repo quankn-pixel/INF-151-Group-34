@@ -4,10 +4,8 @@
  * and take its crystals (the first crystal opens layer 2, the army).
  *
  * Where it is (see sceneMode):
- *   cave    underground, from the start until the surface is won (the last layer 2 map is cleared: state.core.got)
+ *   cave    underground, from the start until "Breach the Surface" is cleared
  *   forest  the dark forest on the surface, after that
- *   star    the player chose to light their own star (state.core.path === 'forge'): the same layer, the same rules, but
- *           it looks like a star in space, and the names of the vessel, the builds, the quests and the games change with it.
  *
  * Clicking does not gather. Every click adds momentum (MOM), and momentum multiplies the passive production of the element
  * you are looking at. It drains away when you stop. The vessel itself makes a small trickle (BASE_RATE), so there is always
@@ -62,8 +60,10 @@ FE.module(function (FE) {
     cat:  { base: 9000, grow: 1.55, show: 3000, gems: true }   // the catalyst: turns gems back into much more of the element (shown once you hold a gem)
   };
   const BASE_RATE = 1;                              // the vessel itself makes this much per second, before multipliers
-  // ---- momentum: every click adds `add`, it drains by `decay` a second, and full momentum multiplies production by 1 + cap ----
-  // (cap grows with the momentum build: MOM_CAP + MOM_STEP per base unit, times the element's own cap)
+  // ---- momentum: every click adds `add`, it drains by `decay` a second, and full momentum multiplies production by 1 + cap.
+  // Clicking never makes anything by itself. Holding the mouse or the space bar clicks ten times a second (one click per FE.HOLD_MS,
+  // however many keys and buttons are down), which fills it in a few seconds (add x 10 is more than decay). Stop and it is gone in a second or two. ----
+  // (cap grows with the momentum build: MOM_CAP + MOM_STEP per base unit, plus rhythm drums on the map (buildings.js), times the element's own cap)
   const MOM_CAP = 1.5, MOM_STEP = .1;
   // ---- what makes each element different ----
   //   fire   burns hot: clicks push momentum high, but it drains fast
@@ -71,14 +71,16 @@ FE.module(function (FE) {
   //   earth  is steady: everything it makes is worth more, but momentum matters less
   //   air    is quick: its builds are cheaper and its refiner works faster
   const TRAITS = {
-    fire:  { add: .12, decay: .3,  cap: 1.5, prod: 1,    cost: 1,   ref: 1,   cat: 1,    text: 'Fire burns hot: clicks push momentum higher than any other element, but it drains fast.' },
-    water: { add: .06, decay: .07, cap: 1,   prod: 1,    cost: 1,   ref: 1,   cat: 1.35, text: 'Water flows: momentum drains slowly, and its catalyst pays more for every pearl.' },
-    earth: { add: .06, decay: .16, cap: .7,  prod: 1.35, cost: 1,   ref: 1,   cat: 1,    text: 'Earth is steady: everything it makes is worth more, but momentum matters less.' },
-    air:   { add: .1,  decay: .2,  cap: 1,   prod: 1,    cost: .85, ref: 1.4, cat: 1,    text: 'Air is quick: its builds are cheaper and its refiner works faster.' }
+    fire:  { add: .14, decay: .6,  cap: 1.5, prod: 1,    cost: 1,   ref: 1,   cat: 1,    text: 'Fire burns hot: clicks push momentum higher than any other element, but it drains fast.' },
+    water: { add: .06, decay: .25, cap: 1,   prod: 1,    cost: 1,   ref: 1,   cat: 1.35, text: 'Water flows: momentum drains slowly, and its catalyst pays more for every pearl.' },
+    earth: { add: .07, decay: .4,  cap: .7,  prod: 1.35, cost: 1,   ref: 1,   cat: 1,    text: 'Earth is steady: everything it makes is worth more, but momentum matters less.' },
+    air:   { add: .08, decay: .4,  cap: 1,   prod: 1,    cost: .85, ref: 1.4, cat: 1,    text: 'Air is quick: its builds are cheaper and its refiner works faster.' }
   };
   // ---- the conversion pair: a refiner takes `take` of the element a second (times its multiplier) and makes one gem for every
   // `ratio`; a catalyst spends `use` gems a second (times the multiplier) and pays `ratio` x `gain` of the element for each one ----
-  const REFINE = { take: 20, ratio: 10, use: 2, gain: 2.5 };
+  // A refiner can only divert a share of what the element makes (REF_SHARE), never the stock you hold: so a refiner bought too early
+  // can slow you down, but can never stop you buying something else.
+  const REFINE = { take: 20, ratio: 10, use: 2, gain: 2.5 }, REF_SHARE = .5;
   const GEM = { fire: 'cinders', water: 'pearls', air: 'zephyrs', earth: 'geodes' };
 
   // ---- fusing builds ----
@@ -96,8 +98,9 @@ FE.module(function (FE) {
   FE.elementOpen = unlocked;
 
   // momentum (0 .. 1): what clicking has built up. It is not saved: it is the player's hands on the vessel right now.
-  let mom = 0;
-  const momCap = k => (MOM_CAP + MOM_STEP * lvE('res', k)) * TRAITS[k].cap;
+  let mom = 0, momV = 0;                                    // momV: what is drawn and shown, which follows mom smoothly
+  const bm = k => (FE.bldMom ? FE.bldMom(k) : { cap: 0, slow: 1 });                  // rhythm drums on the building map: a higher cap, a slower drain
+  const momCap = k => (MOM_CAP + MOM_STEP * lvE('res', k) + bm(k).cap) * TRAITS[k].cap;
   const momMult = k => k === F().cur ? 1 + mom * momCap(k) : 1;
   // what multiplies an element's production: its vessel, harmony, its trait, the echo skill, quest rewards (MODS), buildings and
   // their synergies (FE.bldMult, buildings.js), and momentum (only on the element you are looking at)
@@ -107,8 +110,8 @@ FE.module(function (FE) {
   const rate = k => unlocked(k) ? baseRate(k) * mult(k) : 0;
   // what the conversion pair does right now, per second: { take: element in, gems: gems made, use: gems spent, out: element made }
   function flow(k) {
-    const e = fe(k), m = rate(k) ? mult(k) : 0, T = TRAITS[k];
-    const take = lvE('ref', k) * REFINE.take * T.ref * m, use = lvE('cat', k) * REFINE.use * m;
+    const e = fe(k), inc = rate(k), m = inc ? mult(k) : 0, T = TRAITS[k];
+    const take = Math.min(lvE('ref', k) * REFINE.take * T.ref * m, inc * REF_SHARE), use = lvE('cat', k) * REFINE.use * m;
     return { take, gems: take / REFINE.ratio, use, out: use * REFINE.ratio * REFINE.gain * T.cat, e };
   }
   // the extra production that full momentum would add, per second (shown on the stores and read by forestplay.js)
@@ -119,13 +122,9 @@ FE.module(function (FE) {
                    ref: { air: ['condenser', 'cold coil', 'frost still', 'sky still'], water: ['still', 'pearl bed', 'oyster reef', 'pearl deep'], earth: ['smelter', 'crucible', 'geode kiln', 'deep forge'], fire: ['kiln', 'cinder pit', 'ash furnace', 'cinder engine'] },
                    cat: { air: ['wind chime', 'chime tower', 'storm bell', 'tempest choir'], water: ['font', 'fountain', 'tide font', 'great font'], earth: ['geode press', 'stone mill', 'grinding hall', 'world press'], fire: ['crucible', 'flame altar', 'cinder heart', 'sun altar'] },
                    res: ['tending', 'practiced hand', 'steady craft', 'mastery'], harm: ['harmony', 'accord', 'communion', 'unity'] };
-  // the same builds, seen from a star (the "own star" ending)
-  const SNAMES = { gath: ['photon net', 'light sail', 'ray harvester', 'dyson ribbon'], eng: ['fusion cell', 'plasma engine', 'stellar forge', 'dyson shell'],
-                   ref: ['plasma sieve', 'flare trap', 'corona still', 'sun sieve'], cat: ['ignition ring', 'flare engine', 'corona heart', 'sun heart'],
-                   res: ['attunement', 'focus', 'resonance', 'command'], harm: ['harmony', 'accord', 'communion', 'unity'] };
-  const isStar = () => !!(FE.state.core && FE.state.core.path === 'forge');
-  const nm = (b, el, t) => isStar() ? SNAMES[b][t] : b === 'res' || b === 'harm' ? FNAMES[b][t] : FNAMES[b][el][t];
-  const gemName = el => isStar() ? `${el} flares` : GEM[el];
+  const isStar = () => false;                                                   // (the star layer is gone; kept so older callers read false)
+  const nm = (b, el, t) => b === 'res' || b === 'harm' ? FNAMES[b][t] : FNAMES[b][el][t];
+  const gemName = el => GEM[el];
   // add n base units of a build, fusing whatever is full; returns the level of the highest fusion made (0 = none)
   function addUnits(b, n) {
     const e = fe(), u = e.up[b]; let hi = 0;
@@ -135,19 +134,15 @@ FE.module(function (FE) {
   }
   const VNAME = { fire: ['small fire', 'campfire', 'bonfire', 'roaring pyre'], water: ['puddle', 'pool', 'pond', 'spring'],
                   air: ['steam vent', 'hot vent', 'geyser', 'great geyser'], earth: ['dirt patch', 'mound', 'cairn', 'stone heap'] };
-  const SVNAME = { fire: ['ember star', 'flare star', 'blaze star', 'fire nova'], water: ['tide star', 'blue star', 'deep star', 'tide nova'],
-                   air: ['wisp star', 'gale star', 'storm star', 'storm nova'], earth: ['cinder dwarf', 'stone star', 'iron star', 'titan nova'] };
   const VERB = { fire: 'Feed the fire', water: 'Deepen the pool', air: 'Widen the vent', earth: 'Heap the cairn' };
-  const SVERB = { fire: 'Feed the star', water: 'Swell the star', air: 'Stoke the star', earth: 'Weigh down the star' };
   const INTRO = { fire: 'The %s is dark and cold. Rake the embers.', water: 'The %s is dark. Water has pooled in a hollow.',
                   air: 'The %s is dark. Steam seeps from a crack in the cold ground.', earth: 'The %s is dark. Loose dirt and stones are creeping toward one spot.' };
-  const SINTRO = 'Your new star is a faint spark in the old sky. Click it to build momentum: it shines brighter while you tend it.';
   // where this layer is: underground until the surface is won, the forest after that, a star in space on the "own star" path
-  const sceneMode = () => isStar() ? 'star' : FE.state.core && FE.state.core.got ? 'forest' : 'cave';
+  const sceneMode = () => FE.state.cleared && FE.state.cleared.breach ? 'forest' : 'cave';
   const place = () => sceneMode() === 'cave' ? 'cave' : 'forest';
-  const vname = (el, t) => (isStar() ? SVNAME : VNAME)[el][t];
-  const verb = el => (isStar() ? SVERB : VERB)[el];
-  const extWord = () => isStar() ? 'collapse' : 'extinguish';
+  const vname = (el, t) => VNAME[el][t];
+  const verb = el => VERB[el];
+  const extWord = () => 'extinguish';
   // The old star layer (view 1) never opens any more: the "own star" ending reskins this layer instead (see sceneMode).
   const gone = () => false;
   const l3Open = () => false;
@@ -165,6 +160,7 @@ FE.module(function (FE) {
 #fz-cond{position:absolute;left:50%;top:80%;transform:translateX(-50%);width:min(440px,var(--free,440px));text-align:center;z-index:2;pointer-events:auto}
 .fz-bar{height:5px;border:1px solid var(--c,#fff);margin:6px 0 10px;overflow:hidden}.fz-bar>i{display:block;height:100%;width:0;background:var(--c,#fff);transition:width .2s ease}
 #fz-info{font-size:.875em;color:#aab4d8;font-variant-numeric:tabular-nums}
+#fz-mult{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;font-size:1.7em;letter-spacing:.05em;color:var(--c,#fff);font-variant-numeric:tabular-nums;text-shadow:0 0 12px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.9)}
 #pageF .game-title{color:var(--c,#e9eefc);text-shadow:0 0 18px rgba(0,0,0,.8),0 0 22px color-mix(in srgb,var(--c,#fff) 45%,transparent)}#pageF .goal{color:#b8c2e2;text-shadow:0 0 10px rgba(0,0,0,.9)}#pageF .goal.ready{color:#fff}
 #pageF .tab,#pageF .box,#pageF .upgrades,#pageF .store{background:rgba(8,11,20,.88)}#pageF .card{background:rgba(8,11,20,.9)}
 #pages:not(.nf) #nav-up{display:none!important}#pages.nf #pageF{display:none}
@@ -183,6 +179,7 @@ FE.module(function (FE) {
       <nav class="tabs" id="fz-tabs" role="tablist" aria-label="elements"></nav>
       <div class="stage" id="fz-stage">
         <button id="fz-btn" type="button" aria-label="gather"></button>
+        <div id="fz-mult" role="status" aria-label="momentum multiplier"></div>
         <div id="fz-cond"><div id="fz-info"></div><div class="fz-bar" aria-hidden="true"><i id="fz-fill"></i></div>
           <div class="cond-btns"><button class="el wide" id="fz-grow" type="button"></button><button class="el wide collapse" id="fz-ext" type="button" hidden></button></div></div>
       </div>
@@ -243,7 +240,7 @@ FE.module(function (FE) {
     scene = document.createElement('canvas'); scene.width = Math.round(PW * dpr); scene.height = Math.round(PH * dpr);
     const c = scene.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
     builtMode = sceneMode();
-    if (builtMode === 'cave') caveScene(c); else if (builtMode === 'star') starScene(c); else forestScene(c);
+    if (builtMode === 'cave') caveScene(c); else forestScene(c);
   }
   // underground: rock walls, stalactites and stalagmites, a few glowing crystals and mushrooms. No sky.
   function caveScene(c) {
@@ -287,21 +284,6 @@ FE.module(function (FE) {
     }
     c.globalCompositeOperation = 'source-over';
   }
-  // the old sky: a deep field of stars, a nebula or two, far galaxies. The vessel is drawn as a star (starVessel).
-  function starScene(c) {
-    c.fillStyle = '#02030a'; c.fillRect(0, 0, PW, PH);
-    c.globalCompositeOperation = 'lighter';
-    [['#3b2a7a', .3, .3], ['#7a2a4a', .75, .2], ['#1f4a7a', .6, .75]].forEach(([col, fx, fy], i) => glow(c, PW * fx, PH * fy, Math.max(PW, PH) * (.35 + .1 * i), col, .22));
-    for (let i = 0; i < 600; i++) {
-      const z = .5 + 1.6 * Math.pow(hs(i, 4), 4);
-      c.fillStyle = `rgba(${200 + 55 * hs(i, 6) | 0},${210 + 45 * hs(i, 7) | 0},255,${.2 + .7 * hs(i, 3)})`; c.fillRect(hs(i, 1) * PW, hs(i, 2) * PH, z, z);
-    }
-    for (let i = 0; i < 3; i++) {                                                          // far galaxies
-      const x = PW * (.1 + .8 * hs(i, 91)), y = PH * (.1 + .3 * hs(i, 92));
-      c.save(); c.translate(x, y); c.rotate(hs(i, 93) * TAU); c.scale(1, .35); glow(c, 0, 0, 30 + 20 * hs(i, 94), '#cdd7ff', .3); c.restore();
-    }
-    c.globalCompositeOperation = 'source-over';
-  }
   function forestScene(c) {
     let g;
     const hz = PH * .68;
@@ -311,12 +293,12 @@ FE.module(function (FE) {
       const z = .6 + 1.3 * Math.pow(hs(i, 4), 3);
       c.fillStyle = `rgba(255,255,255,${.25 + .6 * hs(i, 3)})`; c.fillRect(hs(i, 1) * PW, Math.pow(hs(i, 2), 1.4) * hz * .92, z, z);
     }
-    // a moon: over the middle of the builds panel and above it, so it is never behind the panel or under the goal line
+    // a moon: over the left of the builds panel and above it (the buildings and the world buttons are at the right), so it is never behind the panel or under the goal line
     let mx = PW * .8, my = PH * .15, mr = Math.max(14, Math.min(PW, PH) * .04);
     const ub = $('fz-ups').getBoundingClientRect(), pb = page.getBoundingClientRect();
     if (ub.width && !matchMedia('(max-width: 860px)').matches) {
       const room = ub.top - pb.top;
-      mx = (ub.left + ub.right) / 2 - pb.left; my = room * .5; mr = Math.max(10, Math.min(mr, room * .5 - 14));
+      mx = ub.left + (ub.right - ub.left) * .3 - pb.left; my = room * .5; mr = Math.max(10, Math.min(mr, room * .5 - 14));
     }
     glow(c, mx, my, mr * 6, '#bcd2ff', .22);
     c.fillStyle = '#e9efff'; c.beginPath(); c.arc(mx, my, mr, 0, TAU); c.fill();
@@ -430,32 +412,7 @@ FE.module(function (FE) {
     if (k > .05) { c.strokeStyle = rgba('#ffd36b', k * .8); c.lineWidth = 2; c.beginPath(); c.ellipse(0, -8, 40 + 60 * (1 - k), 14 + 20 * (1 - k), 0, 0, TAU); c.stroke(); }
     c.restore();
   }
-  // the "own star" ending: every element's vessel is a star of that element's colour, larger and wilder with each tier
-  function starVessel(el) {
-    return function (c, I, k, tier) {
-      const p = FE.PAL[el], R = 52 * I * (1 + .06 * k);
-      c.globalCompositeOperation = 'lighter';
-      glow(c, 0, 0, R * 4.2, p.glow, .32 + .06 * tier);
-      for (let i = 0; i < 10 + tier * 3; i++) {                                    // rays that turn slowly
-        const a = T * (.08 + .02 * (i % 3)) * (i % 2 ? 1 : -1) + i * TAU / (10 + tier * 3), l = R * (1.6 + .9 * hs(i, 2) + .3 * Math.sin(T * 2 + i));
-        c.strokeStyle = rgba(p.mid, .16 + .08 * hs(i, 3)); c.lineWidth = 3 + 4 * hs(i, 4);
-        c.beginPath(); c.moveTo(Math.cos(a) * R * .8, Math.sin(a) * R * .8); c.lineTo(Math.cos(a) * l, Math.sin(a) * l); c.stroke();
-      }
-      c.globalCompositeOperation = 'source-over';
-      const g = c.createRadialGradient(-R * .3, -R * .3, R * .1, 0, 0, R);
-      g.addColorStop(0, p.core); g.addColorStop(.55, p.mid); g.addColorStop(1, p.edge);
-      c.fillStyle = g; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
-      c.save(); c.beginPath(); c.arc(0, 0, R, 0, TAU); c.clip(); c.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 14; i++) {                                                // boiling cells on the surface
-        const a = hs(i, 5) * TAU + T * .1, d = R * .8 * Math.sqrt(hs(i, 6)), r = R * (.12 + .1 * hs(i, 7)) * (.8 + .2 * Math.sin(T * 3 + i));
-        glow(c, Math.cos(a) * d, Math.sin(a) * d, r, p.core, .25);
-      }
-      c.restore();
-      if (k > .02) { c.strokeStyle = rgba(p.core, .8 * k); c.lineWidth = 3; c.beginPath(); c.arc(0, 0, R * (1.1 + .9 * (1 - k)), 0, TAU); c.stroke(); }
-    };
-  }
   const VESSEL = { fire: bonfire, water: puddle, air: steamVent, earth: rockPile };
-  const STARV = Object.fromEntries(IDS.map(k => [k, starVessel(k)]));
 
   // ---------------------------------------------------------------- size and layout
   function layout() {
@@ -514,9 +471,12 @@ FE.module(function (FE) {
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(.05, (now - last) / 1000); last = now;
-    if (FE.view !== 0 || document.hidden || !F().cur || !size()) return;
-    T += dt; kick = Math.max(0, kick - dt * 4); flash = Math.max(0, flash - dt * 1.4);
+    if (FE.view !== 0 || FE.minigame || document.hidden || !F().cur || !size()) return;
+    T += dt; kick = Math.max(0, kick - dt * 3); flash = Math.max(0, flash - dt * 1.4);
+    momV += (mom - momV) * Math.min(1, dt * (mom > momV ? 10 : 7));
+    if (Math.abs(mom - momV) < .0005) momV = mom;
     const el = F().cur, e = fe();
+    txt($('fz-mult'), `×${(1 + momV * momCap(el)).toFixed(3)}`);
     let exA = 1, dim = 0;
     if (ex) {
       ex.t += dt;
@@ -552,20 +512,20 @@ FE.module(function (FE) {
       const u = (T * .4 + hs(i, 51)) % 1, x = PW * (.08 + .84 * hs(i, 52)), y = PH * (.08 + .7 * u * u);
       c.fillStyle = `rgba(160,200,255,${.5 * (1 - u)})`; c.fillRect(x, y, 1.5, 4);
     }
-    glow(c, VX, VY + 50 * sz, 300 * sz * (1 + .25 * vt), p.glow, (.1 + .035 * vt) * exA + .05 * flash + .08 * mom);
+    glow(c, VX, VY + 50 * sz, 300 * sz * (1 + .25 * vt), p.glow, (.1 + .035 * vt) * exA + .05 * flash + .08 * momV);
     c.globalCompositeOperation = 'source-over';
 
     if (exA > .01) {                                                                         // the vessel (a star on the "own star" path)
       c.save(); c.globalAlpha = exA; c.translate(VX, VY); c.scale(sz * (1 + .05 * kick), sz * (1 + .05 * kick));
-      (mode === 'star' ? STARV : VESSEL)[el](c, I * (ex && !ex.applied ? Math.max(.25, exA) : 1) * (1 + .12 * mom), Math.max(kick, mom * .35), tier);
+      VESSEL[el](c, I * (ex && !ex.applied ? Math.max(.25, exA) : 1) * (1 + .12 * momV), Math.max(kick, momV * .35), tier);
       c.restore();
     }
-    if (mom > .01 && !ex) {                                                                  // momentum: a ring round the vessel that fills as you click
+    if (momV > .01 && !ex) {                                                                  // momentum: a ring round the vessel that fills as you click
       const R = 118 * sz;
       c.save(); c.translate(VX, VY - 6 * sz); c.lineWidth = 3; c.lineCap = 'round';
       c.strokeStyle = 'rgba(190,205,255,.12)'; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.stroke();
-      c.strokeStyle = rgba(p.glow, .5 + .4 * mom); c.shadowColor = p.glow; c.shadowBlur = 10 * mom;
-      c.beginPath(); c.arc(0, 0, R, -Math.PI / 2, -Math.PI / 2 + TAU * mom); c.stroke(); c.restore();
+      c.strokeStyle = rgba(p.glow, .5 + .4 * momV); c.shadowColor = p.glow; c.shadowBlur = 10 * momV;
+      c.beginPath(); c.arc(0, 0, R, -Math.PI / 2, -Math.PI / 2 + TAU * momV); c.stroke(); c.restore();
     }
     const cost = tierCost(e.tier), ready = !ex && cost != null && e.count >= cost;
     if (ready) {                                                                             // brimming: a pulsing ring and glints, the sign that it can grow
@@ -603,17 +563,24 @@ FE.module(function (FE) {
     const cd = $('fz-cond'), ct = (VY + 78 * sz + 6) + 'px';
     if (cd.style.top !== ct) cd.style.top = ct;
     if (cd.style.left !== L) cd.style.left = L;
+    const mu = $('fz-mult'), mt = (VY - 128 * sz) + 'px';                                   // the multiplier: always on show, just above the vessel's ring
+    if (mu.style.top !== mt) mu.style.top = mt;
+    if (mu.style.left !== L) mu.style.left = L;
   }
 
   // ---------------------------------------------------------------- what the player does
   // a click adds momentum; it gathers nothing by itself
+  // One click at most every MIN_GAP ms, whatever made it: the mouse, the space bar, a letter key and the keyboard press of the button can all
+  // be going at once, and together they must not click faster than holding one of them does.
+  let lastG = 0;
+  const MIN_GAP = FE.HOLD_MS * .8;
   function gather(x, y) {
     if (FE.view !== 0 || busy() || ex || !F().cur) return;
+    const now = performance.now(); if (now - lastG < MIN_GAP) return; lastG = now;
     const el = F().cur, T0 = TRAITS[el];
-    mom = Math.min(1, mom + T0.add * MODS.click()); kick = 1; MODS.onClick();
+    mom = Math.min(1, mom + T0.add * MODS.click()); kick = Math.min(1, kick + .3); MODS.onClick();
     if (x == null) { x = VX; y = VY - 30 * S0; }
-    if (floats.length < 6) floats.push({ x: x + rand(-10, 10), y: y - 10, t: 0, text: `×${momMult(el).toFixed(2)}` });
-    const col = FE.PAL[el].glow, up = el === 'fire' || el === 'air' || isStar();
+    const col = FE.PAL[el].glow, up = el === 'fire' || el === 'air';
     for (let i = 0; i < 3 && P.length < 300; i++) P.push({ type: 'spark', col, x: VX + rand(-30, 30) * S0, y: VY + 20 * S0, vx: rand(-40, 40), vy: -rand(60, 140), g: up ? -30 : 300, t: 0, life: rand(.4, .8), r: rand(1.5, 3) });
     renderForest();
   }
@@ -647,14 +614,30 @@ FE.module(function (FE) {
                 momentum: () => mom, momMult, stat,
                 busy: () => busy() || !!ex, burst: (el, n) => { for (let i = 0; i < n && P.length < 300; i++) P.push({ type: 'spark', col: FE.PAL[el].glow, x: VX + rand(-60, 60) * S0, y: VY + 10 * S0, vx: rand(-90, 90), vy: -rand(80, 220), g: 200, t: 0, life: rand(.6, 1.2), r: rand(1.5, 3.5) }); } };
 
-  // the round disc over the vessel: a click gathers; holding the mouse clicks ten times a second
-  let hold = null, hx = 0, hy = 0;
+  // Holding clicks ten times a second. There is ONE repeating timer for everything that can be held (the mouse on the vessel, the space bar):
+  // holding both does not start a second timer, so it cannot click twice as fast.
+  const held = new Set();
+  let holdTimer = null, hx = 0, hy = 0;
   const aim = e => { const r = bg.getBoundingClientRect(); hx = e.clientX - r.left; hy = e.clientY - r.top; };
-  const stopHold = () => { clearInterval(hold); hold = null; };
-  btn.addEventListener('pointerdown', e => { if (e.button) return; aim(e); gather(hx, hy); stopHold(); hold = setInterval(() => gather(hx, hy), FE.HOLD_MS); });
-  btn.addEventListener('pointermove', e => { if (hold) aim(e); });
-  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => btn.addEventListener(t, stopHold));
-  addEventListener('blur', stopHold); document.addEventListener('visibilitychange', stopHold);
+  function holdStart(src, x, y) {
+    const first = !held.size; held.add(src);
+    if (first) gather(x, y);                                                       // the first press clicks at once; a second input joins the beat that is already running
+    if (!holdTimer) holdTimer = setInterval(holdTick, FE.HOLD_MS);
+  }
+  function holdStop(src) {
+    if (src) held.delete(src); else held.clear();
+    if (!held.size && holdTimer) { clearInterval(holdTimer); holdTimer = null; }
+  }
+  function holdTick() {
+    if (!held.size || FE.view !== 0 || busy() || ex) { holdStop(); return; }
+    if (held.has('mouse')) gather(hx, hy); else gather();
+  }
+  const stopMouse = () => holdStop('mouse');
+  btn.addEventListener('pointerdown', e => { if (e.button) return; aim(e); holdStart('mouse', hx, hy); });
+  btn.addEventListener('pointermove', e => { if (held.has('mouse')) aim(e); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => btn.addEventListener(t, stopMouse));
+  addEventListener('pointerup', stopMouse); addEventListener('blur', () => holdStop()); document.addEventListener('visibilitychange', () => holdStop());
+  btn.addEventListener('keydown', e => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); });      // a held Enter must not repeat the click
   btn.addEventListener('click', e => { if (e.detail === 0) gather(); });
   $('fz-grow').addEventListener('click', grow);
   $('fz-ext').addEventListener('click', extinguish);
@@ -668,7 +651,7 @@ FE.module(function (FE) {
   function goalText() {
     const el = F().cur, e = fe(), cost = tierCost(e.tier), noun = vname(el, e.tier), V = verb(el);
     if (cost != null && e.count >= cost) return `Lo! The ${el} gathers. ${V}, noble one, and the ${noun} will grow.`;
-    if (!e.tier && e.count < 10 && !lvE('gath') && !lvE('res')) return isStar() ? SINTRO : INTRO[el].replace('%s', place()) + ' Click it to build momentum.';
+    if (!e.tier && e.count < 10 && !lvE('gath') && !lvE('res')) return INTRO[el].replace('%s', place()) + ' Click it to build momentum.';
     if (cost == null) return `the ${noun} burns as large as it can. ${extWord()} it to take its crystals.`;
     return `gather ${FE.fmt(cost)} ${el} to ${V.toLowerCase()}: ${FE.fmt(e.count)} / ${FE.fmt(cost)}.${e.tier >= EXT_MIN ? ` or ${extWord()} it for crystals.` : ''}`;
   }
@@ -691,14 +674,14 @@ FE.module(function (FE) {
       txt($('fsn-' + id), FE.fmt(f.els[id].count)); row.classList.toggle('cur', on); $('fsm-' + id).hidden = !on;
     });
     const fl = flow(el), gemLine = e.gems > 0 || lvE('ref', el) ? ` · ${FE.fmt(e.gems)} ${gemName(el)}` : '';
-    txt($('fsr-' + el), `+${FE.fmt(rate(el))}/s${gemLine}`); txt($('fsc-' + el), `momentum ×${momMult(el).toFixed(2)} (full: ×${(1 + momCap(el)).toFixed(2)})`);
+    txt($('fsr-' + el), `+${FE.fmt(rate(el))}/s${gemLine}`); txt($('fsc-' + el), `momentum ×${momMult(el).toFixed(3)} (most: ×${(1 + momCap(el)).toFixed(2)})`);
     txt($('fss-' + el), `${noun} · tier ${e.tier} · production ×${(mult(el)).toFixed(1)}`);
     txt($('fz-info'), cost == null ? `${noun} · tier ${e.tier}, as large as it gets` : `${noun}: ${FE.fmt(e.count)} / ${FE.fmt(cost)} ${el}`);
     $('fz-fill').style.width = (cost == null ? 100 : clamp(e.count / cost, 0, 1) * 100).toFixed(1) + '%';
     const gr = $('fz-grow'); gr.hidden = cost == null;
     if (cost != null) { txt(gr, `${verb(el)}: ${FE.fmt(cost)} ${el}`); gr.disabled = !ready || busy() || !!ex; }
     const xb = $('fz-ext'), armed = extArmed && Date.now() < extArmed; xb.hidden = e.tier < EXT_MIN;
-    if (!xb.hidden) { const yc = yieldOf(e.tier); xb.disabled = busy() || !!ex; xb.classList.toggle('armed', !!armed); txt(xb, armed ? `click again: the ${isStar() ? 'star' : 'vessel'} and all progress are lost` : `${extWord()} the ${noun}: +${yc} ${el} crystal${yc === 1 ? '' : 's'}`); }
+    if (!xb.hidden) { const yc = yieldOf(e.tier); xb.disabled = busy() || !!ex; xb.classList.toggle('armed', !!armed); txt(xb, armed ? `click again: the vessel and all progress are lost` : `${extWord()} the ${noun}: +${yc} ${el} crystal${yc === 1 ? '' : 's'}`); }
     BUILDS.forEach(b => {                                                                      // builds
       const card = $('fz-up-' + b), u = UPS[b], c = upCost(b), key = el + '.' + b;
       if ((e.count >= u.show && (!u.gems || e.gems > 0)) || f.seen[key]) f.seen[key] = true;
@@ -708,7 +691,7 @@ FE.module(function (FE) {
       if (b === 'res') d = `full momentum multiplies ${el} by ${FE.fmt(MOM_STEP * TRAITS[el].cap)} more each (now up to ×${(1 + momCap(el)).toFixed(2)}). Click the vessel to build momentum; it drains when you stop`;
       else if (b === 'gath') d = `+${FE.GATHER_RATE}/s each (now +${FE.fmt(E * FE.GATHER_RATE * mult(el))}/s)`;
       else if (b === 'eng') d = `+${FE.ENGINE_RATE}/s each (now +${FE.fmt(E * FE.ENGINE_RATE * mult(el))}/s)`;
-      else if (b === 'ref') d = `takes ${FE.fmt(REFINE.take * TRAITS[el].ref)} ${el} a second each (times your multiplier) and turns every ${REFINE.ratio} into one of ${gemName(el)}. Now: ${FE.fmt(fl.take)} ${el}/s into ${FE.fmt(fl.gems)} ${gemName(el)}/s`;
+      else if (b === 'ref') d = `diverts ${FE.fmt(REFINE.take * TRAITS[el].ref)} ${el} a second each (times your multiplier), but never more than ${REF_SHARE * 100}% of what ${el} makes, and turns every ${REFINE.ratio} into one of ${gemName(el)}. Now: ${FE.fmt(fl.take)} ${el}/s into ${FE.fmt(fl.gems)} ${gemName(el)}/s`;
       else if (b === 'cat') d = `spends ${REFINE.use} of ${gemName(el)} a second each (times your multiplier) and pays ${FE.fmt(REFINE.ratio * REFINE.gain * TRAITS[el].cat)} ${el} for each one: ${FE.fmt(REFINE.gain * TRAITS[el].cat)}× what the refiner took. Now: up to ${FE.fmt(fl.out)} ${el}/s`;
       else d = `+${HARM_STEP * 100}% of all production each (now ×${FE.fmt(1 + HARM_STEP * E)})`;
       const owned = [3, 2, 1].filter(t => n[t]).map(t => `${n[t]}× ${nm(b, el, t)}`).join(', ');
@@ -799,15 +782,14 @@ FE.module(function (FE) {
   addEventListener('touchend', e => {
     if (gone() || FE.view >= 4 || FE.modalOpen) return; e.stopPropagation();
     const dx = tx == null ? 0 : e.changedTouches[0].clientX - tx; tx = null;
-    if (FE.view === 0 && FE.sideNav && Math.abs(dx) > 80 && (ty == null || Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - ty) * 1.5)) { ty = null; FE.sideNav(dx > 0 ? -1 : 1); return; }   // sideways on layer 1: the buildings or the restoration page
+    if (FE.view === 0 && FE.sideNav && Math.abs(dx) > 80 && (ty == null || Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - ty) * 1.5)) { ty = null; FE.sideNav(dx > 0 ? -1 : 1); return; }   // sideways on this layer: the buildings or the restoration page
     if (ty == null) return; const d = e.changedTouches[0].clientY - ty; ty = null; if (Math.abs(d) > 70) nav(d > 0 ? -1 : 1);
   }, { capture: true, passive: true });
 
   // the keyboard on the forest: space gathers (hold it to repeat), the element's own letter gathers, another letter switches tabs
-  let sh = null;
-  const stopSpace = () => { clearInterval(sh); sh = null; };
-  addEventListener('blur', stopSpace); document.addEventListener('visibilitychange', stopSpace);
-  addEventListener('keyup', e => { if (e.key !== ' ' || FE.view !== 0) return; if (sh) { e.preventDefault(); e.stopPropagation(); } stopSpace(); }, true);
+  let spaceDown = false;
+  addEventListener('blur', () => { spaceDown = false; }); document.addEventListener('visibilitychange', () => { spaceDown = false; });
+  addEventListener('keyup', e => { if (e.key !== ' ') return; const was = spaceDown; spaceDown = false; holdStop('key'); if (was && FE.view === 0) { e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener('keydown', e => {
     if (gone() || e.ctrlKey || e.metaKey || e.altKey || FE.modalOpen) return;
     if (e.target.closest && e.target.closest('input, textarea')) return;
@@ -816,8 +798,8 @@ FE.module(function (FE) {
     if (FE.view !== 0) return;
     if (e.key === ' ') {
       e.preventDefault(); e.stopPropagation();
-      if (e.repeat || sh) return;
-      gather(); sh = setInterval(() => { if (FE.view !== 0) stopSpace(); else gather(); }, FE.HOLD_MS);
+      if (e.repeat || spaceDown) return;
+      spaceDown = true; holdStart('key');
       return;
     }
     const d = FE.ELEMENTS.find(x => x.key === e.key.toLowerCase());
@@ -835,7 +817,7 @@ FE.module(function (FE) {
     const t = performance.now(), dt = Math.min((t - lastT) / 1000, 3600); lastT = t;
     if (gone()) return;
     const f = F(); if (!f.cur) return;
-    if (!ex) mom = Math.max(0, mom - TRAITS[f.cur].decay * dt);                       // momentum drains when you stop clicking
+    if (!ex) mom = Math.max(0, mom - TRAITS[f.cur].decay * bm(f.cur).slow * dt);                       // momentum drains when you stop clicking
     let made = 0;
     IDS.forEach(k => {
       if (!unlocked(k)) return;
