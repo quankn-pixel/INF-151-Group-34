@@ -45,9 +45,24 @@ Or open `index.html` in a browser. No build step and no server needed.
      battle is won. An element comes to the living land once it has given a crystal, and the next visit shows it filling the
      world. The list on the right names every battlefield; point at one and the planet turns it to the front. The next
      battle has a gold edge.
-3. **Combat.** Units fight on their own. The maps are Breach the Surface, The Surface 1/3 to 3/3, Outpost, then placeholder maps (Dead Winds, Desolate Seas, Shattered Mountains,
-   Extinct Caldera, The Golem, Settlement, The Shoreline, The Army, The City), the canyon maps, then more placeholders
-   (Awaken the Primordial, The Last Bastion and The Core). On a map with nothing to fight, your units simply walk to the right wall.
+3. **Combat.** Units fight on their own. The maps, in order: Breach the Surface, The Surface 1/3 to 3/3, Outpost, the four
+   crossings, The Golem, Settlement, The Shoreline, The Army, The City, the canyon maps, Awaken the Primordial, The Last Bastion,
+   the four restored crossings, Xeros the Sun-Eater and The Core. On a map with nothing to fight, your units simply walk to the right wall.
+   - **The crossings** (Dead Winds, Desolate Seas, Shattered Mountains, Extinct Caldera; `crossings.js`): no enemies. The army
+     comes in from an edge and follows a winding path to its end, where it stands in a ring, one arc per element. The first
+     crossing of each gives 20 crystals' worth of its element (60 Specks of Air, or 20 of water, earth or fire), which forms
+     inside the ring and comes home with the army. After The Last Bastion the same four come back alive (Living Winds,
+     Returning Seas, Mended Mountains, The Caldera), with no reward.
+   - **The Golem:** four corrupted golems, one per element (earth slams, fire throws fireballs, air jabs, water heals the others).
+   - **The Shoreline:** a narrow way that widens to the shore; knights (armoured: every hit loses 1) before a fortified wall,
+     archers and cannons behind it, the sea at the edge. **The Army:** no wall, an army across the whole right side.
+     **The City:** a fortified wall and longbows (two arrows at a time, further and faster). **The Last Bastion:** the City,
+     bigger, with a large army in front.
+   - **Awaken the Primordial:** a corrupted primordial that changes form every 8 s (Crag Brawler, Ember Crown, Twister, Orb Salvo).
+   - **Xeros the Sun-Eater:** the boss. Its corona burns everything next to it, a flare sweeps a wide cone toward the army, and
+     falling suns land on random units (golems too). Meant to fall to a primordial, three golems and 100-200 units.
+   - **The Core:** two walls of crust and one of invader magic; then every unit goes into the heart of the world, and the
+     ending plays.
    - **The Mountain Pass:** a canyon about ten units wide. Units come in waves of at most ten, but faster. A storm temple on
      the cliff (it cannot be reached) strikes the pass with lightning. A wall with archers, mages and a cannon holds the mouth.
    - **The Temple:** a huge runic wall. While units stand in front of it, it pulses every 4 s for 1, 4, 9, 16... damage
@@ -90,7 +105,7 @@ old saves.
 - `js/cutscene.js`: the intro story shown to new players (edit `SCENES` to change it)
 - `game.html`: the game
 - `js/`: game code. `config.js` holds most tuning numbers and text. `forest.js` is layer 1, `army.js` and `tree.js`
-  are layer 2, `combat.js` is the battlefield and the travel intro (canyons: `map.canyon`, `spawnCap`, `spawnGap`; cliff enemies: `scenery` in `FE.ENEMIES`; wall `pulse` and `seal`), `bigunits.js` draws the golems and primordials in battle, `endgame.js` is the story spine and the ending, `audio.js` is sound,
+  are layer 2, `combat.js` is the battlefield and the travel intro (canyons: `map.canyon`, `spawnCap`, `spawnGap`; cliff enemies: `scenery` in `FE.ENEMIES`; wall `pulse`, `seal`, `towers`, `crust`; crossings: `map.cross`; the boss: `boss`; corrupted big units: `corrupt`; The Core: `map.core`), `crossings.js` holds the four crossings' shapes, paths and art, `bigunits.js` draws the golems and primordials in battle, `endgame.js` is the story spine and the ending, `audio.js` is sound,
   music and the settings dialog. `buildings.js` is the building map (left of layer 1; the buildings and their synergies are `TYPES`, `SYN` and `rule()`), `restore.js` is the world page (right of
   layer 1: the restoration bar, the planet and the list of battlefields), `planet.js` draws the planet for the world page
   and the mini-map (WebGL 2, with a slower CPU fallback; `game.html?cpu` tests the fallback), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`

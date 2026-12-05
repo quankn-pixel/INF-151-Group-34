@@ -43,7 +43,8 @@ background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140
     if ((C().ended && !again) || $('eg-end')) return;
     if (!C().ended) { C().ended = true; C().endedAt = Date.now(); C().endPlayed = FE.state.played; FE.save(); }
     // TODO(group): Jerry's lines were written for "The Primordial" as the last fight; the last map is now LAST().name
-    const lines = [`${LAST().name} falls.`, 'The old thing that held this ground lies still, and the wind moves for the first time since the planet died.', 'The land is yours to restore.'];
+    const lines = LAST().core ? ['The army reaches the heart of the world.', 'Every speck pours itself into the core, and the elements wake together: water, earth, air and fire.', 'The world is restored.']
+      : [`${LAST().name} falls.`, 'The old thing that held this ground lies still, and the wind moves for the first time since the planet died.', 'The land is yours to restore.'];
     const gol = (FE.state.cores || []).filter(c => c.el).length, pt = FE.primType ? FE.primType() : null;
     const big = [gol ? `${gol} golem${gol === 1 ? '' : 's'}` : '', pt ? pt.name : ''].filter(Boolean).join(' · ');
     const stats = [

@@ -26,7 +26,7 @@ FE.module(function (FE) {
   const C = FE.combat = { active: false };
   if (FE.DEV) C.dbg = () => ({ units, enemies, roster, shots, target, T });     // developer mode only: lets a test read the field
   let cv, ctx, dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;          // canvas size, map units -> pixels
-  let map, roster, units, queue, waves, wi, enemies, target, parts, rings, bolts, lasers, orbs, shots = [], hz = [], selected, swarm = { x: 0, y: 0 }, SPD = CFG.unitSpeed;
+  let map, roster, units, queue, waves, wi, enemies, target, parts, rings, bolts, lasers, orbs, shots = [], hz = [], eshots = [], cross = null, selected, swarm = { x: 0, y: 0 }, SPD = CFG.unitSpeed;
   let T = 0, running = false, started = false, paused = false, modal = false, speedIdx = 0, spawnT = 0, over = false, endT = 0, dustGained = 0, armedAt = 0, last = performance.now();
   let arrows = [], tagSig = '', kills = {}, wallHit = {};                  // what this fight destroyed: enemies killed by kind, damage dealt to each wall
   const spr = {};
@@ -49,7 +49,7 @@ FE.module(function (FE) {
   const wallX = (e, y) => { const u = (y - map.height / 2) / (map.height / 2); return e.cx + (e.sgn || -1) * map.bow * u * u; };
   function makeWall(w, i) {
     const e = { kind: 'wall', i, hp: w.hp, max: w.hp, atk: 0, cx: map.width * w.at, pts: [], flash: 0, dead: false, deadT: 0, thick: w.thick || 1, sgn: w.curve === 'right' ? 1 : -1, flag: !!w.flag, runes: !!w.runes, labelGap: w.labelGap || 0,
-                pulse: w.pulse || null, pT: w.pulse ? w.pulse.every : 0, pN: 0, pIdle: 0, pFlash: 0, seal: w.seal || 0, sealN: 0 };
+                towers: w.towers || 0, crust: !!w.crust, pulse: w.pulse || null, pT: w.pulse ? w.pulse.every : 0, pN: 0, pIdle: 0, pFlash: 0, seal: w.seal || 0, sealN: 0 };
     for (let k = 0; k <= 32; k++) { const y = map.height * k / 32; e.pts.push([wallX(e, y), y]); }
     return e;
   }
@@ -57,7 +57,8 @@ FE.module(function (FE) {
   function makeFoe(f, i) {
     const t = FE.ENEMIES[f.type], x = map.width * f.x + (f.dx || 0), y = map.height / 2 + (f.dy || 0);
     return { kind: f.type, t, i, hp: t.hp, max: t.hp, r: t.r, x, y, hx: x, hy: y, cd: t.cannon ? t.every : (t.every || 1) * .5, cool: 0, lastFace: Math.PI, wheel: 0, aimErr: 0, thinkT: 0, tgt: null, aggroed: false,
-             flash: 0, swingP: 0, face: Math.PI, dead: false, deadT: 0 };
+             flash: 0, swingP: 0, face: Math.PI, dead: false, deadT: 0,
+             ...(t.corrupt ? { el: f.el || 'earth', big: t.corrupt, size: t.r * 2, born: 1, hit: 0, hits: 0, fistT: {}, spin: 0, busy: false, burstLeft: 0, def: { every: 1 }, shiftT: t.shift || 0 } : {}) };
   }
   // the nearest point on a wall to (px, py)
   function nearest(e, px, py) {
@@ -126,7 +127,7 @@ FE.module(function (FE) {
 
   function begin(m) {
     map = m; C.active = true;
-    roster = []; units = []; queue = []; waves = []; wi = 0; parts = []; rings = []; bolts = []; lasers = []; arrows = []; orbs = []; shots = []; hz = []; selected = null; target = null;
+    roster = []; units = []; queue = []; waves = []; wi = 0; parts = []; rings = []; bolts = []; lasers = []; arrows = []; orbs = []; shots = []; hz = []; eshots = []; selected = null; target = null;
     SPD = CFG.unitSpeed * FE.speedAura();                                          // Twister: every unit is 20% faster
     dustGained = 0; over = false; endT = 0; T = 0; spawnT = 0; kills = {}; wallHit = {};
     running = false; started = false; paused = false; modal = false; speedIdx = 0; tagSig = '';
@@ -158,6 +159,7 @@ FE.module(function (FE) {
 
     enemies = map.enemies.map((f, i) => f.type === 'wall' ? makeWall(f, i) : makeFoe(f, i));
     applyProgress();
+    cross = map.cross && FE.CROSS[map.cross] ? setupCross(FE.CROSS[map.cross]) : null; coreN = 0;
     $('c-title').textContent = map.name;
     $('c-pause').textContent = 'Pause'; $('c-speed').innerHTML = CFG.speeds[0] + '&times;'; $('c-paused').hidden = true;
     closePanel();
@@ -362,6 +364,7 @@ FE.module(function (FE) {
         if (!s.coreGiven) { s.coreGiven = true; FE.addCore(); FE.save(); rewardHtml = '<div class="reward"><b>+1 Golem Core</b><br>Golems are open in the Echoes tree. Forge one in the Tier 2 tab.</div>'; }
         else rewardHtml = '<p class="dim">golem core (already claimed)</p>';
       } else if (map.gives === 'primordials') rewardHtml = first ? '<div class="reward"><b>The Primordials</b><br>Their skills are open in the Echoes tree. Awaken one in the Tier 3 tab.</div>' : '';
+      if (cross && cross.giftN) { const U = FE.UNITS.find(x => x.id === cross.c.el); rewardHtml += `<div class="reward"><b>+${cross.giftN} ${U.name}</b><br>20 ${cross.c.el} crystals' worth joined your army at the end of the way.</div>`; }
       panel(`<h3>${map.title}</h3>
         <p>echoes gained: <span class="dust">${FE.fmt(dustGained)}</span>${FE.echoIcon}</p>
         ${roster.length ? `<p class="dim">${dustGained === 0 ? 'every unit survived.' : `${roster.length} unit${roster.length === 1 ? '' : 's'} survived.`}</p>` : '<p class="dim">no one survived.</p>'}
@@ -390,7 +393,7 @@ FE.module(function (FE) {
   // the end-of-fight table: enemies killed on the left, damage to walls on the right. The biggest wall on the map is the main wall,
   // the others are auxiliary walls (numbered from the left).
   function report() {
-    const names = { sleeper: 'sleeper', brute: 'brute', stick: 'stick fighter', mage: 'mage', giant: 'giant', golem: 'golem', primordial: 'primordial', archer: 'archer', cannon: 'cannon' };   // (enemies)
+    const names = { cgolem: 'corrupted golem', cprim: 'corrupted primordial', sunEater: 'Sun-Eater', sleeper: 'sleeper', brute: 'brute', stick: 'stick fighter', mage: 'mage', giant: 'giant', golem: 'golem', primordial: 'primordial', archer: 'archer', cannon: 'cannon', knight: 'knight', longbow: 'longbow' };   // (enemies)
     const k = Object.keys(kills).map(t => `${kills[t]} ${names[t] || t}${kills[t] === 1 ? '' : 's'}`);
     const walls = enemies.filter(e => e.kind === 'wall'), main = walls.reduce((b, e) => !b || e.max > b.max ? e : b, null);
     const aux = walls.filter(e => e !== main).sort((x, y) => x.cx - y.cx);
@@ -466,6 +469,7 @@ FE.module(function (FE) {
   function damage(e, dmg, el, fx, fy) {
     if (e.dead) return;
     if (e.seal) { e.flash = Math.max(e.flash, .4); return; }                     // the seal cannot be hurt: only touch opens it (touchSeal)
+    if (e.t && e.t.armor) dmg = Math.max(dmg - e.t.armor, .5);                   // a knight's armour takes some of every hit
     if (e.kind === 'wall') wallHit[e.i] = (wallHit[e.i] || 0) + Math.min(dmg, e.hp);
     e.hp -= dmg; e.flash = 1; e.aggroed = true;
     const q = surfacePoint(e, fx, fy);
@@ -662,6 +666,10 @@ FE.module(function (FE) {
   function fireArrow(e, u) {
     const a = Math.atan2(u.y - e.y, u.x - e.x) + rand(-e.t.spread, e.t.spread), c = Math.cos(a), s = Math.sin(a);
     arrows.push({ x: e.x + c * (e.r + .4), y: e.y + s * (e.r + .4), vx: c * e.t.arrowSpeed, vy: s * e.t.arrowSpeed, dmg: e.t.atk, c, s });
+    for (let k = 1; k < (e.t.volley || 1); k++) {                                    // a longbow looses more than one arrow at a time
+      const b = a + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * .06, cb = Math.cos(b), sb = Math.sin(b);
+      arrows.push({ x: e.x + cb * (e.r + .4), y: e.y + sb * (e.r + .4), vx: cb * e.t.arrowSpeed, vy: sb * e.t.arrowSpeed, dmg: e.t.atk, c: cb, s: sb });
+    }
     e.cd = e.t.every; e.flash = Math.max(e.flash, .35);
   }
   function stepArrows(dt) {
@@ -695,6 +703,60 @@ FE.module(function (FE) {
     if (!block) hurt(u, e.t.atk);
   }
 
+  // ---------------------------------------------------------------- the crossings (crossings.js): no enemies, just the way
+  // The army follows the path from the edge to its end, where it stands in a ring, each element on its own arc (golems and the
+  // primordial wait on the path just behind it). The first time a crossing is made, 20 crystals' worth of the map's element
+  // (60 Specks of Air, or 20 of the others) forms inside the ring and comes home with the army.
+  function setupCross(c) {
+    const first = !FE.state.cleared[map.id] && !map.restored, U = FE.UNITS.find(x => x.id === c.el);
+    const giftN = first ? 20 * (U.per || 1) : 0, gs = CFG.unitSize * (U.size || 1), gc = Math.max(.75, gs + .2);
+    const inner = giftN ? gc * Math.sqrt(giftN) + 1 : 1.5, sq = .72;
+    const small = roster.filter(u => !u.big), GA = 2.39996323, k0 = Math.ceil(Math.pow(inner / 1.15, 2));
+    const slots = small.map((_, j) => { const k = k0 + j, r = 1.15 * Math.sqrt(k), a = k * GA; return [Math.cos(a) * r, Math.sin(a) * r * sq]; })
+      .sort((a, b) => Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
+    small.forEach((u, i) => { u.fx = slots[i][0]; u.fy = slots[i][1]; });       // (the roster is already in element order: each element gets one arc)
+    // the ring's middle: the end of the path, moved in just enough for the whole ring to stay on the map
+    const R = small.length ? 1.15 * Math.sqrt(k0 + small.length) + 1 : inner + 1;
+    const cx = clamp(c.end[0], R + .5, map.width - R - .5), cy = clamp(c.end[1], R * sq + .5, map.height - R * sq - .5);
+    // golems and the primordial wait on the path just before it reaches the ring (walking back from its end until clear of it)
+    let s0 = c.path.L; while (s0 > 0) { const p = c.at(s0); if (Math.hypot(p.x - cx, (p.y - cy) / sq) > R + 4) break; s0 -= .5; }
+    let b = 0; roster.forEach(u => { if (u.big) u.stopS = Math.max(0, s0 - 4 * b++); });
+    return { c, giftN, gc, cx, cy, sq, done: false, t: 0, U };
+  }
+  function stepCross(dt) {
+    const c = cross.c, L = c.path.L, spd0 = SPD * (map.walk || 1.6);
+    let waiting = 0;
+    for (const u of units) {
+      u.born = Math.min(1, u.age / .4);
+      if (u.gift) continue;
+      const spd = spd0 * (u.big ? u.speed : 1), stop = u.big ? u.stopS : L;
+      if (u.s < stop) {                                                           // on the way: the path, and the unit's own lane on it
+        u.s = Math.min(stop, u.s + spd * dt);
+        const p = c.at(u.s), lat = u.lat + Math.sin(T * 1.7 + u.id) * .15;
+        u.x = p.x - p.dy * lat; u.y = p.y + p.dx * lat; u.face = Math.atan2(p.dy, p.dx);
+        waiting++;
+      } else if (!u.big) {                                                        // at the end: to its place in the ring
+        const gx = cross.cx + u.fx, gy = cross.cy + u.fy, d = Math.hypot(gx - u.x, gy - u.y);
+        if (d > .12) { const st = Math.min(d, spd * dt); u.x += (gx - u.x) / d * st; u.y += (gy - u.y) / d * st; waiting++; }
+      }
+    }
+    if (wi < waves.length) return;
+    if (!cross.done && !waiting) {
+      cross.done = true;
+      if (cross.giftN) {                                                          // the reward forms inside the ring
+        const U = cross.U, st = FE.unitStats(U.id), GA = 2.39996323;
+        for (let i = 0; i < cross.giftN; i++) {
+          const r = cross.gc * Math.sqrt(i + .5), a = i * GA, x = cross.cx + Math.cos(a) * r, y = cross.cy + Math.sin(a) * r * cross.sq;
+          const u = { id: 100000 + i, el: U.id, name: U.name, size: CFG.unitSize * (U.size || 1), hp: st.hp, max: st.hp, atk: st.atk, dust: U.dust, spawned: true, dead: false, gift: true,
+                      x, y, vx: 0, vy: 0, cd: 0, age: 0, flare: 1, heal: 0, hit: 0, pend: 0, slot: 0, lay: 0 };
+          roster.push(u); units.push(u);
+        }
+        ring(cross.cx, cross.cy, FE.PAL[U.id].glow, 1, 1, 8); burst(cross.cx, cross.cy, FE.PAL[U.id].glow, 40, 3, 12);
+      }
+    }
+    if (cross.done) { cross.t += dt; if (cross.t > (cross.giftN ? 2.6 : 1.2)) finish(true); }
+  }
+
   // ---------------------------------------------------------------- what the cliffs throw (the canyon maps)
   const VOID = '#a487ff';                                                 // the colour of Xeros's dark magic
   // a zigzag of lightning between two points (the storm temple; the mage's zap draws its own)
@@ -726,6 +788,167 @@ FE.module(function (FE) {
       }
     }
   }
+  // ---------------------------------------------------------------- corrupted golems and the corrupted primordial
+  // They fight like the player's own big units, turned against them (FE.ENEMIES.cgolem / cprim, t.forms[element]):
+  //   slam      everything within `radius` of its body          jab       one unit, fast
+  //   fireball  a fireball at a unit, with `splash`             heal      mends the other corrupted ones near it
+  //   tornado   a line through the army, `width` wide           orbs      a burst of n orbs at n units
+  // The corrupted primordial changes form every t.shift seconds: earth, fire, air, water, and round again.
+  const CORRUPT = '#b48cff', FORMS = ['earth', 'fire', 'air', 'water'];
+  function corruptAct(e, dt, alive) {
+    const t = e.t;
+    if (t.shift) {
+      e.shiftT -= dt;
+      if (e.shiftT <= 0) { e.shiftT = t.shift; e.el = FORMS[(FORMS.indexOf(e.el) + 1) % 4]; e.flash = 1; e.cd = .9; e.burstLeft = 0; e.spot = null; ring(e.x, e.y, CORRUPT, .8, e.r, e.r * 2.2); burst(e.x, e.y, FE.PAL[e.el].glow, 30, 3, 12); }
+    }
+    const F = t.forms[e.el]; e.def.every = F.every;
+    e.cd = Math.max(0, e.cd - dt); e.spin += dt * (2.8 + 20 * Math.pow(1 - e.cd / F.every, 2)); e.hit = e.flash * .5;
+    if (F.kind === 'heal') {                                                     // the corrupted water golem keeps behind its allies and mends them
+      const allies = alive.filter(o => o !== e && o.t && o.t.corrupt);
+      if (allies.length) { let mx = 0, my = 0; allies.forEach(o => { mx += o.x; my += o.y; }); mx /= allies.length; my /= allies.length; const gx = mx + 4, d = Math.hypot(gx - e.x, my - e.y); if (d > 1) { e.x += (gx - e.x) / d * t.speed * dt; e.y += (my - e.y) / d * t.speed * dt; } }
+      if (e.cd <= 0) { e.cd = F.every; e.flash = .6; [e].concat(allies).forEach(o => { if (Math.hypot(o.x - e.x, o.y - e.y) <= F.radius + o.r) o.hp = Math.min(o.max, o.hp + F.heal); }); ring(e.x, e.y, HEAL, .9, e.r * .6, F.radius); }
+      e.busy = true; return;
+    }
+    if (e.burstLeft > 0) {                                                       // an orb burst in progress
+      e.burstT -= dt;
+      if (e.burstT <= 0) { const u = anyOf(units); if (u) eshot(e, u, 'orb', F); e.burstLeft--; e.burstT = .09; e.hits++; }
+    }
+    if (e.tgt && e.tgt.dead) e.tgt = null;
+    e.thinkT -= dt;
+    if ((!e.tgt || e.thinkT <= 0) && units.length) {                             // the nearest unit it can notice
+      let best = null, bd = Infinity;
+      for (const u of units) { const d = Math.hypot(u.x - e.x, u.y - e.y); if (d < bd) { bd = d; best = u; } }
+      e.tgt = bd - e.r <= t.aggro || e.aggroed ? best : null; e.thinkT = .3;
+    }
+    const u = e.tgt; e.busy = false;
+    if (!u) return;
+    const dx = u.x - e.x, dy = u.y - e.y, dist = Math.hypot(dx, dy) || .001, gap = dist - e.r - u.size / 2;
+    e.face = Math.atan2(dy, dx);
+    if (gap > F.reach) { const st = Math.min(t.speed * dt, gap - F.reach * .5); e.x += dx / dist * st; e.y += dy / dist * st; return; }
+    e.busy = true;
+    if (e.cd > 0) return;
+    e.cd = F.every; e.hits++; e.flash = Math.max(e.flash, .4);
+    if (F.kind === 'slam' || F.kind === 'jab') {
+      if (e.big === 'prim') e.fistT[e.hits % 2 ? 1 : -1] = T;
+      const hit = F.kind === 'jab' ? [u] : units.filter(o => Math.hypot(o.x - e.x, o.y - e.y) - e.r - o.size / 2 <= F.radius);
+      hit.forEach(o => hurt(o, F.dmg));
+      if (F.kind === 'slam') { ring(e.x, e.y, CORRUPT, .5, e.r, e.r + F.radius); burst(u.x, u.y, '#c89a62', 14, 2, 9); } else burst(u.x, u.y, '#ffffff', 4, 1, 5);
+    } else if (F.kind === 'fireball') eshot(e, u, 'fireball', F);
+    else if (F.kind === 'orbs') { e.burstLeft = F.n; e.burstT = 0; e.hits--; }
+    else if (F.kind === 'tornado') {                                            // a tornado tears a straight line through the army
+      const ux = dx / dist, uy = dy / dist, L = F.reach + e.r + 6;
+      units.filter(o => { const a = (o.x - e.x) * ux + (o.y - e.y) * uy, off = Math.abs((o.x - e.x) * uy - (o.y - e.y) * ux); return a > 0 && a < L && off < F.width + o.size / 2; }).forEach(o => hurt(o, F.dmg));
+      hz.push({ kind: 'spear', x1: e.x, y1: e.y, x2: e.x + ux * L, y2: e.y + uy * L, age: 0, life: .7 });
+      for (let k = 0; k < 10; k++) { const a = rand(e.r, L); burst(e.x + ux * a, e.y + uy * a, '#dff4fc', 3, 2, 8); }
+    }
+  }
+  // what a corrupted one throws: a fireball or an orb, aimed at where the unit stood; it hurts everything within `splash`
+  function eshot(e, u, kind, F) {
+    const a = Math.atan2(u.y - e.y, u.x - e.x), sx = e.x + Math.cos(a) * e.r, sy = e.y + Math.sin(a) * e.r - (kind === 'fireball' && e.big === 'prim' ? e.r * .6 : 0);
+    eshots.push({ kind, x: sx, y: sy, tx: u.x, ty: u.y, speed: kind === 'orb' ? 26 : 20, dmg: F.dmg, splash: F.splash || .8, size: kind === 'orb' ? 1.1 : 1.2, age: 0 });
+  }
+  function stepEShots(dt) {
+    for (let i = eshots.length - 1; i >= 0; i--) {
+      const s = eshots[i]; s.age += dt;
+      const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy), st = s.speed * dt;
+      if (d <= st) {
+        units.filter(o => Math.hypot(o.x - s.tx, o.y - s.ty) <= s.splash + o.size / 2).forEach(o => hurt(o, s.dmg));
+        burst(s.tx, s.ty, s.kind === 'orb' ? '#8cc4ff' : '#ff8a3d', 12, 2, 9); ring(s.tx, s.ty, CORRUPT, .4, .2, s.splash * 1.3);
+        eshots.splice(i, 1); continue;
+      }
+      s.x += dx / d * st; s.y += dy / d * st;
+    }
+  }
+  function drawCorrupt(e, px) {
+    e.size = e.r * 2; e.born = 1;
+    FE.BIG.draw(ctx, e, dpr * sc, T);
+    const h = e.r * (e.big === 'prim' ? .55 : 1);                               // the corruption: a violet shade over its body, and a sickly glow
+    ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgb(215,190,245)'; ctx.fillRect(e.x - h, e.y - h, h * 2, h * 2); ctx.restore();
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .35 + .3 * Math.sin(T * 3) * .5 + .3 * e.flash;
+    ctx.drawImage(sprite('corrupt', CORRUPT), e.x - h * 1.6, e.y - h * 1.6, h * 3.2, h * 3.2);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    drawHealth(e, px);
+  }
+
+  // ---------------------------------------------------------------- Xeros the Sun-Eater (the boss before The Core)
+  // It never moves. Its corona burns everything next to its body; it sends a flare (a wide cone, with a warning) at the army;
+  // and it drops falling suns (with a warning) on random units, which hit golems and the primordial too. Numbers: t.corona,
+  // t.flare, t.meteor in FE.ENEMIES.sunEater.
+  const SUN = '#ffc35a';
+  function bossAct(e, dt) {
+    const t = e.t, near = () => units.filter(u => Math.hypot(u.x - e.x, u.y - e.y) - e.r - u.size / 2 <= t.corona.reach);
+    e.cA = (e.cA ?? t.corona.every) - dt; e.cB = (e.cB ?? t.flare.every * .6) - dt; e.cC = (e.cC ?? t.meteor.every * .8) - dt;
+    if (e.cA <= 0) {
+      e.cA = t.corona.every; e.flash = 1;
+      near().forEach(u => hurt(u, t.corona.dmg));
+      ring(e.x, e.y, SUN, .7, e.r, e.r + t.corona.reach + 1); burst(e.x, e.y, SUN, 30, 4, 14);
+    }
+    if (e.cB <= 0 && units.length) {
+      e.cB = t.flare.every;
+      const a = Math.atan2(swarm.y - e.y, swarm.x - e.x);
+      hz.push({ kind: 'flare', x: e.x, y: e.y, a, arc: t.flare.arc, r0: e.r, r1: e.r + t.flare.range, dmg: t.flare.dmg, age: 0, warn: t.flare.warn, life: t.flare.warn + .6, done: false });
+    }
+    if (e.cC <= 0 && units.length) {
+      e.cC = t.meteor.every;
+      for (let k = 0; k < t.meteor.n; k++) { const u = anyOf(units); hz.push({ kind: 'meteor', x: u.x + rand(-1.5, 1.5), y: u.y + rand(-1.5, 1.5), r: t.meteor.r, dmg: t.meteor.dmg, age: -k * .25, warn: t.meteor.warn, life: t.meteor.warn + .7, done: false }); }
+    }
+  }
+  function drawSunEater(e, px) {
+    const t = e.t, r = e.r, f = e.flash, q = 1 - clamp(e.cA / t.corona.every, 0, 1);
+    ctx.save(); ctx.translate(e.x, e.y);
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .45 + .35 * q + .2 * f;
+    ctx.drawImage(sprite('sun', SUN), -r * 2.6, -r * 2.6, r * 5.2, r * 5.2);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 28; i++) {                                         // the corona: spikes that lengthen as it charges
+      const a = T * .25 + i / 28 * TAU, L = r * (.25 + .2 * (i % 2) + .35 * q + .1 * Math.sin(T * 4 + i));
+      ctx.beginPath(); ctx.moveTo(Math.cos(a - .07) * r, Math.sin(a - .07) * r); ctx.lineTo(Math.cos(a) * (r + L), Math.sin(a) * (r + L)); ctx.lineTo(Math.cos(a + .07) * r, Math.sin(a + .07) * r);
+      ctx.fillStyle = i % 2 ? `rgba(255,170,70,${.55 + .4 * q})` : `rgba(255,225,150,${.6 + .4 * q})`; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fillStyle = '#05040a'; ctx.fill();        // the eclipse: a black disc with a burning rim
+    ctx.strokeStyle = `rgba(255,235,180,${.85 + .15 * f})`; ctx.lineWidth = 2.2 * px; ctx.stroke();
+    const sx = Math.cos(T * .6) * r * .35, sy = Math.sin(T * .6) * r * .2;                 // a captured sun inside it, half eaten
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r * .95, 0, TAU); ctx.clip();
+    ctx.beginPath(); ctx.arc(sx, sy, r * .38, 0, TAU); ctx.fillStyle = 'rgba(255,210,120,.9)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(sx + r * .2, sy - r * .05, r * .36, 0, TAU); ctx.fillStyle = '#05040a'; ctx.fill();
+    ctx.restore();
+    for (const s of [-1, 1]) {                                             // eyes: two thin slits of light
+      ctx.beginPath(); ctx.ellipse(s * r * .38, -r * .38, r * .16, r * .035 + f * r * .03, s * .25, 0, TAU); ctx.fillStyle = 'rgba(255,240,200,.95)'; ctx.fill();
+    }
+    ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.font = `italic ${13 * px}px "Times New Roman", serif`; ctx.fillStyle = 'rgba(255,220,160,.75)'; ctx.fillText('Xeros the Sun-Eater', e.x, e.y + r + 3.4);
+  }
+  // ---------------------------------------------------------------- The Core: the heart of the world, at the right
+  // Once its walls are down, every unit that reaches it goes into it (and comes home with the survivors); the core wakes in
+  // the four colours as they arrive. When the last one has gone in, the map is cleared and the ending plays (endgame.js).
+  let coreN = 0;
+  const coreAt = () => ({ x: map.width * .92, y: map.height / 2, r: 4.2 });
+  function touchCore() {
+    const c = coreAt();
+    for (const u of units.slice()) {
+      if (Math.hypot(u.x - c.x, u.y - c.y) > c.r + u.size / 2 + .5 && u.x < c.x - c.r) continue;
+      units.splice(units.indexOf(u), 1); u.merged = true; coreN += u.big ? 10 : 1;
+      ring(u.x, u.y, FE.PAL[u.el].glow, .5, .2, u.big ? 4 : 1.5); burst(c.x, c.y, FE.PAL[u.el].glow, u.big ? 24 : 4, 2, 9);
+      if (selected === u.id) selected = null;
+    }
+  }
+  function drawCore(px) {
+    const c = coreAt(), q = clamp(coreN / Math.max(1, roster.length), 0, 1), walls = enemies.some(e => e.kind === 'wall' && !e.dead);
+    ctx.save(); ctx.translate(c.x, c.y);
+    ctx.globalCompositeOperation = 'lighter';
+    ['earth', 'water', 'air', 'fire'].forEach((k, i) => {                     // the four elements wake around it as the army pours in
+      const a = T * (.4 + i * .07) + i * TAU / 4, R = c.r * (1.6 + .3 * Math.sin(T + i));
+      ctx.globalAlpha = .15 + .7 * q; ctx.drawImage(sprite(k), Math.cos(a) * R - c.r, Math.sin(a) * R - c.r, c.r * 2, c.r * 2);
+    });
+    ctx.globalAlpha = .4 + .6 * q; ctx.drawImage(sprite('core', '#fff6d8'), -c.r * 2.4, -c.r * 2.4, c.r * 4.8, c.r * 4.8);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.beginPath(); ctx.arc(0, 0, c.r, 0, TAU); ctx.fillStyle = walls ? 'rgba(20,16,30,.85)' : `rgba(255,246,216,${.2 + .6 * q})`; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,240,200,.8)'; ctx.lineWidth = 1.6 * px; ctx.stroke();
+    ctx.restore();
+    ctx.font = `italic ${13 * px}px "Times New Roman", serif`; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,240,210,.8)';
+    ctx.fillText('the heart of the world', c.x, c.y + c.r + 3);
+  }
+
   // a dark spear from Xeros through a golem and on: 20 to the first thing it meets, 10 to everything behind it
   function spear(e, tgt) {
     const sx = e.x, sy = e.y + e.r * .4, dx = tgt.x - sx, dy = tgt.y - sy, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, far = L + 40;
@@ -744,6 +967,18 @@ FE.module(function (FE) {
   function stepHazards(dt) {
     for (const h of hz) {
       h.age += dt;
+      if (h.kind === 'flare' && !h.done && h.age >= h.warn) {                    // the Sun-Eater's flare: a cone of fire from its body
+        h.done = true;
+        const near = units.filter(u => { const d = Math.hypot(u.x - h.x, u.y - h.y), a = Math.atan2(u.y - h.y, u.x - h.x); return d >= h.r0 - 1 && d <= h.r1 && Math.abs(Math.atan2(Math.sin(a - h.a), Math.cos(a - h.a))) <= h.arc; });
+        near.forEach(u => hurt(u, h.dmg));
+        for (let k = 0; k < 8; k++) { const a = h.a + (k / 7 - .5) * 2 * h.arc, d = rand(h.r0, h.r1); burst(h.x + Math.cos(a) * d, h.y + Math.sin(a) * d, SUN, 6, 3, 10); }
+      }
+      if (h.kind === 'meteor' && !h.done && h.age >= h.warn) {                   // a falling sun: everything under it, golems too
+        h.done = true;
+        const near = units.filter(u => Math.hypot(u.x - h.x, u.y - h.y) < h.r + u.size / 2);
+        near.forEach(u => hurt(u, h.dmg));
+        ring(h.x, h.y, '#ffffff', .3, .2, h.r * .8, true); ring(h.x, h.y, SUN, .7, h.r * .3, h.r * 1.4); burst(h.x, h.y, SUN, 26, 3, 13);
+      }
       if (h.kind === 'blight' && !h.done && h.age >= h.warn) {
         h.done = true;
         const near = units.filter(u => !u.big && Math.hypot(u.x - h.x, u.y - h.y) < h.r + u.size / 2);
@@ -785,6 +1020,7 @@ FE.module(function (FE) {
     list.forEach((u, k) => {
       u.spawned = true; u.x = CFG.spawnX + (u.big ? u.size / 2 : 0); u.y = u.big ? at + gaps[k] / 2 : mid + (k - (n - 1) / 2) * CFG.colSpacing; at += gaps[k];
       u.vx = SPD * (u.speed || 1); u.vy = 0; if (!u.big) u.cd = rand(.2, 1); u.age = 0;
+      if (cross) { u.s = 0; u.lat = u.big ? (k - (n - 1) / 2) * 3 : (k - (n - 1) / 2) * CFG.colSpacing; const p = cross.c.at(0); u.x = p.x - p.dy * u.lat; u.y = p.y + p.dx * u.lat; }
       units.push(u);
       ring(u.x, u.y, FE.PAL[u.el].glow, .35, .2, 1.5);
     });
@@ -845,6 +1081,8 @@ FE.module(function (FE) {
       const t = e.t;
       if (e.kind === 'wall' || t.sleeps) continue;
       if (t.scenery) { sceneryAct(e, dt); continue; }
+      if (t.boss) { bossAct(e, dt); continue; }
+      if (t.corrupt) { corruptAct(e, dt, alive); continue; }
       if (!t.cannon) e.cd = Math.max(0, e.cd - dt);                                  // (a cannon only charges while it has a target)
       e.thinkT -= dt;
       if (e.tgt && e.tgt.dead) e.tgt = null;
@@ -900,6 +1138,7 @@ FE.module(function (FE) {
        if (Math.random() < dt * 2) u.heal = Math.max(u.heal, .5); }
 
     spawn(dt);
+    if (cross) { stepCross(dt); return; }
     const alive = enemies.filter(e => !e.dead);
     const wall = alive.reduce((b, e) => e.kind === 'wall' && (!b || e.cx < b.cx) ? e : b, null);   // the first wall still standing stops everyone
     chooseTarget(alive, wall, dt);
@@ -970,11 +1209,13 @@ FE.module(function (FE) {
     stepShots(dt);
     enemiesAct(dt, alive, wall);
     stepArrows(dt);
+    stepEShots(dt);
     if (wall && wall.seal) touchSeal(wall);
+    if (map.core && !wall) touchCore();
     stepHazards(dt);
     for (const e of enemies) if (e.kind === 'cannon') { e.wheel += Math.atan2(Math.sin(e.face - e.lastFace), Math.cos(e.face - e.lastFace)); e.lastFace = e.face; }
 
-    if (!enemies.some(e => !e.dead && !scenery(e))) { endT += dt; if (endT > 1.3) finish(true); }
+    if (!enemies.some(e => !e.dead && !scenery(e))) { if (!map.core || (!units.length && wi >= waves.length)) { endT += dt; if (endT > (map.core ? 2.2 : 1.3)) finish(true); } }   // (The Core: once every unit has gone into it)
     else if (wall && wall.seal && !units.length && wi >= waves.length) { endT += dt; if (endT > 1.2) finish(false); }   // nobody left to reach the seal
     else if (!roster.length) { endT += dt; if (endT > .9) finish(false); }
     else if (!roster.some(u => !u.def || !u.def.heal)) { endT += dt; if (endT > 1.5) finish(false); }   // only the Water Golem is left: it cannot fight
@@ -1038,13 +1279,14 @@ FE.module(function (FE) {
     }
     ctx.lineCap = 'round'; ctx.beginPath();
     e.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-    ctx.strokeStyle = `rgba(190,205,255,${.1 + .25 * e.flash})`; ctx.lineWidth = 7 * px * e.thick; ctx.stroke();
-    ctx.strokeStyle = `rgba(255,255,255,${.78 + .22 * e.flash})`; ctx.lineWidth = (1.5 + e.flash) * px * e.thick; ctx.stroke();
+    ctx.strokeStyle = e.crust ? `rgba(200,150,90,${.18 + .25 * e.flash})` : `rgba(190,205,255,${.1 + .25 * e.flash})`; ctx.lineWidth = 7 * px * e.thick; ctx.stroke();
+    ctx.strokeStyle = e.crust ? `rgba(240,205,160,${.78 + .22 * e.flash})` : `rgba(255,255,255,${.78 + .22 * e.flash})`; ctx.lineWidth = (1.5 + e.flash) * px * e.thick; ctx.stroke();
     ctx.fillStyle = 'rgba(233,238,252,.85)'; ctx.font = `${17 * px}px "Times New Roman", serif`; ctx.textAlign = 'center';
     if (e.runes) drawRunes(e, px);
+    if (e.towers) drawTowers(e, px);
     const y0 = map.canyon ? band(e.cx - 3)[0] + 1.6 : 0, lx = wallX(e, y0 + 1.7);   // (in a canyon the label sits just inside the top of the pass)
     if (e.seal) { ctx.fillStyle = '#d9ccff'; ctx.fillText(`${e.sealN} / ${e.seal}`, lx - e.labelGap, y0 + 1.7); }
-    else ctx.fillText(String(e.hp), lx - e.labelGap, y0 + 1.7);
+    else { ctx.fillStyle = 'rgba(233,238,252,.85)'; ctx.fillText(String(e.hp), lx - e.labelGap, y0 + 1.7); }
     if (e.flag) {                                                  // a small flag on a pole, to the right of the wall's upper end
       ctx.save(); ctx.translate(0, y0);
       const fx = wallX(e, y0) + 1.3 + .3 * e.thick, w = Math.sin(T * 3) * .25;
@@ -1054,6 +1296,36 @@ FE.module(function (FE) {
       ctx.fillStyle = 'rgba(190,205,255,.18)'; ctx.fill(); ctx.stroke();
       ctx.restore();
     }
+  }
+
+  // a fortified wall (w.towers): battlements along its back, and round towers with banners spread along it
+  function drawTowers(e, px) {
+    const H = map.height, n = e.towers, side = e.sgn > 0 ? 1 : -1, off = .55 * e.thick + .5;
+    ctx.fillStyle = 'rgba(6,9,26,.95)'; ctx.strokeStyle = 'rgba(220,228,255,.7)'; ctx.lineWidth = px;
+    for (let y = 1; y < H - .6; y += 1.5) { const x = wallX(e, y) + off; ctx.beginPath(); ctx.rect(x, y - .4, .7, .8); ctx.fill(); ctx.stroke(); }
+    for (let k = 0; k < n; k++) {
+      const y = H * (k + .5) / n, x = wallX(e, y) + .15 * e.thick, r = 1.3 + .1 * e.thick;        // (built into the wall, clear of what stands behind it)
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.strokeStyle = `rgba(230,236,255,${.75 + .25 * e.flash})`; ctx.lineWidth = 1.4 * px; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, r * .6, 0, TAU); ctx.strokeStyle = 'rgba(190,205,255,.35)'; ctx.stroke();
+      const wv = Math.sin(T * 3 + k) * .2;                                       // a banner
+      ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x, y - r - 2.2); ctx.lineTo(x + 1.6, y - r - 1.7 + wv); ctx.lineTo(x, y - r - 1.2); ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.2 * px; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,211,107,.35)'; ctx.fill(); ctx.fillStyle = 'rgba(6,9,26,.95)';
+    }
+    void side;
+  }
+  // the sea at the right edge of a shore map (map.sea): a band of water with waves rolling in
+  function drawSea(px) {
+    const W = map.width, H = map.height, x0 = W - 5;
+    const g = ctx.createLinearGradient(x0, 0, W, 0); g.addColorStop(0, 'rgba(40,110,200,0)'); g.addColorStop(1, 'rgba(40,110,200,.35)');
+    ctx.fillStyle = g; ctx.fillRect(x0, 0, 5, H);
+    ctx.strokeStyle = 'rgba(150,200,255,.45)'; ctx.lineWidth = px;
+    for (let k = 0; k < 3; k++) {
+      const q = (T * .25 + k / 3) % 1, x = W - .5 - q * 4;
+      ctx.globalAlpha = Math.sin(Math.PI * q); ctx.beginPath();
+      for (let y = 0; y <= H; y += 1) ctx[y ? 'lineTo' : 'moveTo'](x + Math.sin(y * .6 + k) * .35, y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   // an enemy's health, in the same style as a wall's: the number above it, and a thin ring around it with one segment (and a
@@ -1079,11 +1351,22 @@ FE.module(function (FE) {
   function drawWeapon(e, px) {
     const w = e.t.weapon; if (!w) return;
     const wa = e.face + .85 - 1.7 * Math.sin(Math.PI * (1 - e.swingP)), ca = Math.cos(wa), sa = Math.sin(wa);   // rests at the side, chops across the way it faces
-    const len = e.r * (w === 'club' ? .95 : 1.25), bx = e.x + ca * e.r * .92, by = e.y + sa * e.r * .92, tx = e.x + ca * (e.r + len), ty = e.y + sa * (e.r + len);
+    const len = e.r * (w === 'club' ? .95 : w === 'sword' ? 1.45 : 1.25), bx = e.x + ca * e.r * .92, by = e.y + sa * e.r * .92, tx = e.x + ca * (e.r + len), ty = e.y + sa * (e.r + len);
     ctx.lineCap = 'round';
     ctx.strokeStyle = `rgba(190,205,255,${.12 + .2 * e.swingP})`; ctx.lineWidth = Math.max(6 * px, e.r * .5); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = Math.max(1.8 * px, e.r * (w === 'club' ? .2 : .1)); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineWidth = Math.max(1.8 * px, e.r * (w === 'club' ? .2 : w === 'sword' ? .08 : .1)); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
     if (w === 'club') { ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.arc(tx, ty, e.r * .27, 0, TAU); ctx.fill(); }
+    if (w === 'sword') {                                                           // a crossguard at the hilt
+      const gx = bx + ca * e.r * .18, gy = by + sa * e.r * .18, g = e.r * .32;
+      ctx.lineWidth = Math.max(1.6 * px, e.r * .12); ctx.beginPath(); ctx.moveTo(gx - sa * g, gy + ca * g); ctx.lineTo(gx + sa * g, gy - ca * g); ctx.stroke();
+    }
+  }
+  // a knight's shield: a thick arc on the side it faces
+  function drawShield(e, px) {
+    const R = e.r + .35;
+    ctx.lineCap = 'butt'; ctx.strokeStyle = `rgba(190,205,255,${.35 + .3 * e.flash})`; ctx.lineWidth = e.r * .45;
+    ctx.beginPath(); ctx.arc(e.x, e.y, R, e.face - .75, e.face + .75); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.4 * px; ctx.stroke();
   }
   // the cannon, seen from above like a ship's cannon: the barrel is the whole enemy (a tapered tube with a rounded rear, bands and
   // a lip), on an axle with a big wheel each side. When it swings round the wheels turn (e.wheel), in opposite directions.
@@ -1169,6 +1452,8 @@ FE.module(function (FE) {
       return;
     }
     if (e.kind === 'cannon') { drawCannon(e, px); drawMouth(e, px); drawHealth(e, px); return; }
+    if (e.t.boss) { drawSunEater(e, px); drawHealth(e, px); return; }
+    if (e.t.corrupt) { drawCorrupt(e, px); return; }
     const f = e.flash;
     drawWeapon(e, px);
     ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, TAU);
@@ -1178,7 +1463,9 @@ FE.module(function (FE) {
     ctx.strokeStyle = `rgba(255,255,255,${.78 + .22 * f})`; ctx.lineWidth = (1.5 + f) * px; ctx.stroke();
     if (e.kind === 'giant' || e.kind === 'golem' || e.kind === 'primordial') { ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = px; ctx.beginPath(); ctx.arc(e.x, e.y, e.r * .8, 0, TAU); ctx.stroke(); }
     if (e.kind === 'mage') drawHat(e, px);
-    if (e.kind === 'archer') drawBow(e, px);
+    if (e.t.archer) drawBow(e, px);
+    if (e.t.shield) drawShield(e, px);
+    if (e.t.elite) { ctx.setLineDash([.5, .45]); ctx.strokeStyle = 'rgba(255,230,170,.75)'; ctx.lineWidth = px; ctx.beginPath(); ctx.arc(e.x, e.y, e.r * .65, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
     if (e.t.sleeps) drawZzz(e, px);
     drawHealth(e, px);
   }
@@ -1271,6 +1558,20 @@ FE.module(function (FE) {
         ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(h.x1, h.y1); ctx.lineTo(h.x2, h.y2);
         ctx.strokeStyle = rgba(VOID, .4 * a); ctx.lineWidth = (4 + 6 * a) * px; ctx.stroke();
         ctx.strokeStyle = `rgba(20,10,40,${.95 * a})`; ctx.lineWidth = (1.2 + 2 * a) * px; ctx.stroke();
+      } else if (h.kind === 'flare') {                                    // a wedge that fills with light, then flashes
+        const w = clamp(h.age / h.warn, 0, 1), a = h.done ? 1 - (h.age - h.warn) / (h.life - h.warn) : w;
+        ctx.beginPath(); ctx.moveTo(h.x + Math.cos(h.a - h.arc) * h.r0, h.y + Math.sin(h.a - h.arc) * h.r0); ctx.arc(h.x, h.y, h.r1, h.a - h.arc, h.a + h.arc); ctx.arc(h.x, h.y, h.r0, h.a + h.arc, h.a - h.arc, true); ctx.closePath();
+        ctx.fillStyle = h.done ? `rgba(255,200,110,${.45 * a})` : `rgba(255,190,90,${.06 + .16 * w})`; ctx.fill();
+        if (!h.done) { ctx.setLineDash([.7, .7]); ctx.strokeStyle = rgba(SUN, .4 + .5 * w); ctx.lineWidth = 1.2 * px; ctx.stroke(); ctx.setLineDash([]); }
+      } else if (h.kind === 'meteor') {                                   // a falling sun: a ring on the ground and a light dropping onto it
+        if (h.age < 0) continue;
+        const w = clamp(h.age / h.warn, 0, 1);
+        if (!h.done) {
+          ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, TAU); ctx.fillStyle = `rgba(255,190,90,${.08 + .2 * w})`; ctx.fill();
+          ctx.setLineDash([.6, .6]); ctx.strokeStyle = rgba(SUN, .5 + .4 * w); ctx.lineWidth = 1.2 * px; ctx.stroke(); ctx.setLineDash([]);
+          const fy = h.y - (1 - w) * 16;
+          ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(sprite('sun', SUN), h.x - 2, fy - 2, 4, 4); ctx.globalCompositeOperation = 'source-over';
+        }
       } else if (h.kind === 'blight') {                                   // a warning ring that closes in, then a dark burst
         const w = clamp(h.age / h.warn, 0, 1);
         if (!h.done) {
@@ -1292,9 +1593,12 @@ FE.module(function (FE) {
     if (slide > cw * 1.2) return;                                         // the travel intro: the battlefield is still far away
     ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * (ox + slide), dpr * oy);
     const px = 1 / sc;
-    ctx.strokeStyle = 'rgba(190,205,255,.1)'; ctx.lineWidth = px; ctx.strokeRect(0, 0, map.width, map.height);
+    if (cross) FE.drawCross(ctx, map.cross, T, px, !!map.restored);
+    else { ctx.strokeStyle = 'rgba(190,205,255,.1)'; ctx.lineWidth = px; ctx.strokeRect(0, 0, map.width, map.height); }
 
     for (const e of enemies) if (e.kind === 'wall') { drawPulse(e, px); drawWall(e, px); }
+    if (map.sea) drawSea(px);
+    if (map.core) drawCore(px);
     if (map.canyon) drawCanyon(px);                                         // the rock hides the walls' ends outside the pass
     for (const e of enemies) if (e.kind !== 'wall') scenery(e) ? drawScenery(e, px) : drawFoe(e, px);
 
@@ -1322,6 +1626,7 @@ FE.module(function (FE) {
     // golems and the primordial (bigunits.js), then what they throw. They are too tanky for pips: their health is a number.
     for (const u of units) if (u.big) FE.BIG.draw(ctx, u, dpr * sc, T);
     for (const s of shots) FE.BIG.shot(ctx, s, dpr * sc, T);
+    for (const s of eshots) FE.BIG.shot(ctx, s, dpr * sc, T);
     ctx.textAlign = 'center';
     for (const u of units) {
       if (!u.big) continue;
