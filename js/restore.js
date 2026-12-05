@@ -18,9 +18,10 @@
  *                 the world and wins the game, whatever the goals show (endgame.js ends the game on the last map).
  * The whole bar (total()) is the five tiers side by side, 20% each.
  *
- * Under the bar is the whole planet (drawn by planet.js). Its land is split into plates, one per battlefield: a plate is
- * scorched until its battle is won, then it comes back to life. The list on the right names every battlefield and the forest
- * below; point at a battlefield in the list and the planet turns it to the front, point at a plate to read about it.
+ * Under the bar is the whole planet (drawn by planet.js): scorched at first, it heals as battlefields are won. Every battle has
+ * a place on it (a dot, a stronghold's square, a boss's diamond, the canyon of the pass), joined by a dotted route as far as
+ * the next battle. Drag the planet to turn it. Point at a battle in the list and the planet turns it to the front (The Core
+ * lights up inside the planet instead); point at a marker on the planet to read about it.
  * The living land starts barren. An element comes to it once it has
  * given a crystal: the next visit to this page shows it filling the world (minor seas for water, thin clouds for air, softer
  * ice for fire, richer soil for earth), and the elements grow stronger as the world is restored:
@@ -282,7 +283,7 @@ FE.module(function (FE) {
   }
   // ---------------------------------------------------------------- the list: every battlefield, the forest below, the heart
   const PL = FE.planet, list = $('rs-list');
-  let listSig = '', hl = -1, hlFrom = '';                                       // hl: the plate lit up, and whether the list or the planet chose it
+  let listSig = '', hl = -1, hlFrom = '';                                       // hl: the battle lit up, and whether the list or the planet chose it
   function renderList() {
     if (!FE.world) return;
     const W = FE.world, n = FE.MAPS.length, core = FE.state.core || {};
@@ -304,7 +305,7 @@ FE.module(function (FE) {
   function overRow(e) {
     const r = e.target.closest && e.target.closest('.rs-row');
     const i = r && r.dataset.i ? +r.dataset.i : -1;
-    if (i !== hl || hlFrom !== 'list') { hl = i; hlFrom = 'list'; PL.face(i); }
+    if (i !== hl || hlFrom !== 'list') { hl = i; hlFrom = 'list'; PL.face(i >= 0 && FE.MAPS[i].core ? -1 : i); }   // (The Core lights up inside the planet: no turning)
     tipSig = ''; FE.tipAt(rowTip(r), r ? r.getBoundingClientRect() : null, 'left');
   }
   list.addEventListener('pointerover', overRow); list.addEventListener('pointermove', overRow);     // (over: the first move into the list may not come at once)
@@ -331,14 +332,28 @@ FE.module(function (FE) {
     const r = Math.max(70, Math.min(area * .4, (H - top - 60) / 2));
     return { x: area / 2 + (lw ? 12 : 0), y: top + (H - top - 30) / 2, r };
   }
-  // the plate under the pointer: worked out again every frame, because the planet turns under a still pointer
+  // the battle under the pointer: worked out again every frame, because the planet turns under a still pointer
   let ptr = null, tipSig = '';
-  const onPtr = e => { ptr = { x: e.clientX, y: e.clientY }; };
+  // dragging the planet turns it (planet.js drag); a click without a drag does nothing
+  let dragging = null;
+  const onPlanet = e => { const b = cv.getBoundingClientRect(); return geo && Math.hypot(e.clientX - b.left - geo.x, e.clientY - b.top - geo.y) <= geo.r; };
+  const onPtr = e => {
+    ptr = { x: e.clientX, y: e.clientY };
+    if (dragging) { PL.drag(e.clientX - dragging.x, e.clientY - dragging.y, geo.r); dragging = { x: e.clientX, y: e.clientY }; return; }
+    cv.style.cursor = onPlanet(e) ? 'grab' : '';
+  };
   cv.addEventListener('pointerover', onPtr); cv.addEventListener('pointermove', onPtr);
-  cv.addEventListener('pointerleave', () => { ptr = null; if (hlFrom === 'planet') { hl = -1; hlFrom = ''; renderList(); } if (tipSig) { tipSig = ''; FE.tipAt(''); } });   // (only its own box: the list may have opened one already)
+  cv.addEventListener('pointerdown', e => {
+    if (!onPlanet(e)) return;
+    dragging = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing';
+    if (tipSig) { tipSig = ''; FE.tipAt(''); }
+  });
+  const endDrag = () => { if (dragging) { dragging = null; cv.style.cursor = 'grab'; } };
+  cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+  cv.addEventListener('pointerleave', () => { if (dragging) return; ptr = null; if (hlFrom === 'planet') { hl = -1; hlFrom = ''; renderList(); } if (tipSig) { tipSig = ''; FE.tipAt(''); } });   // (only its own box: the list may have opened one already)
   function pick() {
-    if (!ptr || !geo || hlFrom === 'list') return;
-    const b = cv.getBoundingClientRect(), i = PL.plateAt((ptr.x - b.left - geo.x) / geo.r, (ptr.y - b.top - geo.y) / geo.r);
+    if (!ptr || !geo || hlFrom === 'list' || dragging) return;
+    const b = cv.getBoundingClientRect(), i = PL.markerAt(ptr.x - b.left, ptr.y - b.top, geo.x, geo.y, geo.r);
     if (i !== hl) { hl = i; hlFrom = i >= 0 ? 'planet' : ''; renderList(); }
     const h = i >= 0 && FE.world ? FE.world.tipHtml(FE.world.mapInfo(i)) : '', sig = h + ptr.x + ',' + ptr.y;
     if (sig !== tipSig) { tipSig = sig; FE.tipAt(h, { left: ptr.x + 16, right: ptr.x + 16, top: ptr.y - 8, bottom: ptr.y + 8, width: 0, height: 16 }, 'right'); }
@@ -364,9 +379,9 @@ FE.module(function (FE) {
     g.addColorStop(0, `rgba(110,165,255,${.1 + .4 * L.air})`); g.addColorStop(1, 'rgba(110,165,255,0)');
     c.fillStyle = g; c.beginPath(); c.arc(px, py, pr * 1.25, 0, TAU); c.fill();
     c.globalCompositeOperation = 'source-over';
-    if (!PL.draw(c, disc, px, py, pr, { L, T, hl, next: FE.world ? FE.world.nextIdx() : -1 })) {
+    if (!PL.draw(c, disc, px, py, pr, { L, T })) {
       c.fillStyle = '#07080d'; c.beginPath(); c.arc(px, py, pr, 0, TAU); c.fill();
-    }
+    } else PL.drawMarkers(c, px, py, pr, { T, hl, next: FE.MAPS.findIndex(m => !FE.state.cleared[m.id]) });
     if (L.air > .3 && L.fire > .3) {                                             // auroras
       c.globalCompositeOperation = 'lighter';
       c.strokeStyle = `rgba(120,255,180,${.16 * Math.min(L.air, L.fire) * (.6 + .4 * Math.sin(T * 1.3))})`; c.lineWidth = pr * .035;

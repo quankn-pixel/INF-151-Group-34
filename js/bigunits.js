@@ -48,10 +48,9 @@ FE.module(function (FE) {
     const f = u.size / side, dir = u.face && Math.cos(u.face) < -.3 ? -1 : 1;
     K = f * k;
     g.save(); g.translate(u.x, u.y);
-    if (u.big === 'prim' && u.el === 'earth') {      // Crag Brawler turns its whole body toward the enemy (smoothly) instead of flipping
-      const to = u.face || 0, from = u.turn ?? to, d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
-      u.turn = from + d * .16; g.rotate(u.turn); g.scale(f, f);
-    } else g.scale(f * dir, f);
+    // every golem and primordial turns its whole body toward its target (smoothly); combat.js throws from the turned body too
+    const to = u.face || 0, from = u.turn ?? to, d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+    u.turn = from + d * .16; g.rotate(u.turn); g.scale(f, f); void dir;
     if (u.born < 1) { g.globalAlpha = u.born; g.scale(.6 + .4 * u.born, .6 + .4 * u.born); }
   }
   // where the unit is in its attack: 0 just after a hit, 1 at the next one. P = the animation's length, at = when in it the hit

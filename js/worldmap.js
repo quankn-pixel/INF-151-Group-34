@@ -1,7 +1,8 @@
 /* worldmap.js - the mini-map: the planet in the top right corner, and how much of it you have put back.
  *
  * It is a small live view of the same planet as the world page (restore.js), drawn by planet.js:
- *   the plates      one per battlefield (FE.MAPS). Scorched and cracked until its map is cleared, then alive. Gold: the next battle.
+ *   the planet      scorched at first; it heals as battlefields are won. The battles won and the next one are marked on it,
+ *                   with the route between them (planet.js drawMarkers). Gold: the next battle.
  *   the ring        the five tiers of restoration (restore.js): a tier done is full, the current tier fills in gold.
  * Click it to open the world page (to the right of layer 1), with the whole planet and the list of battlefields.
  *
@@ -35,8 +36,8 @@ FE.module(function (FE) {
     const m = FE.MAPS[i], s = FE.state, on = !!s.cleared[m.id], next = i === nextIdx();
     const walls = m.enemies.filter(x => x.type === 'wall').length, foes = m.enemies.length - walls;
     const what = [walls ? `${walls} wall${walls === 1 ? '' : 's'}` : '', foes ? `${foes} ${foes === 1 ? 'enemy' : 'enemies'}` : ''].filter(Boolean).join(' and ') || 'nothing';
-    return { name: `${i + 1}. ${m.name}`, state: on ? 'restored' : next ? 'next battle' : 'scorched', cls: on ? 't-good' : next ? 't-gold' : 't-dim', on, next,
-      text: on ? 'You took this land back. It lives again.' : `Battlefield ${i + 1} of ${FE.MAPS.length}. It holds ${what}.`,
+    return { name: `${i + 1}. ${m.name}`, state: on ? 'won' : next ? 'next battle' : 'ahead', cls: on ? 't-good' : next ? 't-gold' : 't-dim', on, next,
+      text: on ? 'You took this land back.' : `Battlefield ${i + 1} of ${FE.MAPS.length}. It holds ${what}.`,
       todo: on ? '' : next ? 'Press Venture Forth on layer 2 to fight here.' : s.layer2 ? 'Clear the battles before it first.' : 'Get a crystal to open layer 2, the army.' };
   }
   function elInfo(k) {
@@ -82,7 +83,8 @@ FE.module(function (FE) {
     const g = c.createRadialGradient(mid, mid, r * .9, mid, mid, r * 1.35);
     g.addColorStop(0, `rgba(110,160,255,${.12 + .3 * L.air})`); g.addColorStop(1, 'rgba(110,160,255,0)');
     c.fillStyle = g; c.beginPath(); c.arc(mid, mid, r * 1.35, 0, TAU); c.fill();
-    if (!PL.draw(c, disc, mid, mid, r, { L, T, next: nextIdx() })) { c.fillStyle = '#0b0d14'; c.beginPath(); c.arc(mid, mid, r, 0, TAU); c.fill(); }
+    if (!PL.draw(c, disc, mid, mid, r, { L, T })) { c.fillStyle = '#0b0d14'; c.beginPath(); c.arc(mid, mid, r, 0, TAU); c.fill(); }
+    else PL.drawMarkers(c, mid, mid, r, { mini: true, T, next: FE.MAPS.findIndex(m => !FE.state.cleared[m.id]) });
     // the ring: the five tiers of restoration. Done: full, pale green. The current one: filled in gold, as far as it has come.
     const RS = FE.restore, all = RS && RS.TIERS ? RS.TIERS.length : 5, t = RS && RS.tier ? RS.tier() : 1, pr = RS && RS.progress ? RS.progress() : 0;
     const rr = s * .445, gap = .16, lw = Math.max(1.5, s * .022);

@@ -41,10 +41,13 @@ Or open `index.html` in a browser. No build step and no server needed.
      nexus opens Tier 4), 4 Combat (The City, Awaken the Primordial; research a primordial) and 5 Goals (four placeholder
      goals, 20% each, in any order). The bar shows the current tier and its milestones, the line under it says what to do
      next, and the tiers and milestones have tooltips. Nexus upgrades open at Tier 3.
-     Under it is the whole planet: each battlefield is a plate of scorched, cracked land that comes back to life when its
-     battle is won. An element comes to the living land once it has given a crystal, and the next visit shows it filling the
-     world. The list on the right names every battlefield; point at one and the planet turns it to the front. The next
-     battle has a gold edge.
+     Under it is the whole planet: scorched and cracked at first, it heals as battlefields are won. An element comes to the
+     living land once it has given a crystal, and the next visit shows it filling the world. Every battle has a place on the
+     planet (a dot; a square for a stronghold; a diamond for a boss; the canyon of the Mountain Pass, up to the Temple),
+     joined by a dotted route as far as the next battle, which glows gold. Desolate Seas lies in the deepest basin (a sea once
+     water returns), The Shoreline on its edge, Extinct Caldera in a crater on the highest peak. Drag the planet to turn it.
+     The list on the right names every battlefield; point at one and the planet turns it to the front (The Core lights up
+     as a sphere inside the planet instead).
 3. **Combat.** Units fight on their own. The maps, in order: Breach the Surface, The Surface 1/3 to 3/3, Outpost, the four
    crossings, The Golem, Settlement, The Shoreline, The Army, The City, the canyon maps, Awaken the Primordial, The Last Bastion,
    the four restored crossings, Xeros the Sun-Eater and The Core. On a map with nothing to fight, your units simply walk to the right wall.
@@ -109,8 +112,8 @@ old saves.
   music and the settings dialog. `buildings.js` is the building map (left of layer 1; the buildings and their synergies are `TYPES`, `SYN` and `rule()`), `restore.js` is the world page (right of
   layer 1: the restoration bar, the planet and the list of battlefields), `planet.js` draws the planet for the world page
   and the mini-map (WebGL 2, with a slower CPU fallback; `game.html?cpu` tests the fallback), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`
-  to change what appears when, and the hints), `worldmap.js` is the mini-map (the planet reads `FE.MAPS`, so a new map gets
-  its own plate).
+  to change what appears when, and the hints), `worldmap.js` is the mini-map (the places of the battles are in `planet.js`
+  places(); a map added later gets a place just after the one before it).
 - `js/panel.js`: the panel in the middle of the screen (the quests and the combat panels).
 - `css/style.css`, `css/space.css`: styles. `css/polish.css` is loaded last: hover info, hints, the mini-map, and the
   shared look of panels and buttons on every layer.

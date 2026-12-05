@@ -553,7 +553,8 @@ FE.module(function (FE) {
       const sh = u.big === 'golem' ? SHOT.golem : SHOT[u.el], f = u.size / (u.big === 'golem' ? 100 : 300);
       let [ox, oy] = u.big === 'golem' ? [60, 0] : u.el === 'fire' ? FE.BIG.emberSpot(u) : u.el === 'air' ? [330, 10]
         : (() => { const a = T * 1.1 + (u.hits % 6) / 6 * TAU; return [Math.cos(a) * 255, -15 + Math.sin(a) * 225]; })();
-      const x = u.x + ox * f * dir, y = u.y + oy * f;
+      const ta = u.turn ?? u.face ?? 0, x = u.x + (ox * Math.cos(ta) - oy * Math.sin(ta)) * f, y = u.y + (ox * Math.sin(ta) + oy * Math.cos(ta)) * f;   // (from the body as it is turned: bigunits.js)
+      void dir;
       shots.push({ kind: sh.kind, x, y, tx: x, ty: y, e, dmg: u.atk, el: u.el, size: sh.size, speed: sh.speed * SPD / CFG.unitSpeed, age: 0 });
       if (u.big === 'prim' && u.el === 'fire') u.spot = null;                    // the next fireball gathers somewhere new
       burst(x, y, FE.PAL[u.el].glow, 10, 2, 7);
@@ -605,7 +606,8 @@ FE.module(function (FE) {
         // each one has its own place (u.slot), so they do not pile up on the same spot: along a wall, or on a ring around a body
         let gx, gy;
         const stand = d.range ? Math.min(reach * .7, 8) : .3;
-        if (e.kind === 'wall') { const p = nearest(e, u.x, clamp(u.y + u.slot * u.size * .9, u.size, map.height - u.size)); gx = p.x - stand - u.size / 2; gy = p.y; }
+        // a wall: straight to it at its own height, then stop and hit it (as the small units do), never sliding along it
+        if (e.kind === 'wall') { const p = nearest(e, u.x, u.y); gx = p.x - stand - u.size / 2; gy = u.y; }
         else { const a = (e.baseA === undefined ? Math.atan2(swarm.y - e.y, swarm.x - e.x) : e.baseA) + u.slot * .6, hold = e.r + u.size / 2 + stand; gx = e.x + Math.cos(a) * hold; gy = e.y + Math.sin(a) * hold; }
         const gd = Math.hypot(gx - u.x, gy - u.y);
         if (gd > .5 && !(inRange && d.range)) {

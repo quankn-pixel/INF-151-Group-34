@@ -1,17 +1,18 @@
 /* planet.js - the planet, drawn. One renderer for the world page (restore.js) and the mini-map (worldmap.js).
  *
- * The surface is split into plates, one per battlefield (FE.MAPS). The plates form a chain: map 1 is one plate, map 2 the
- * plate next to it, and so on, so the land you take back spreads out from one place. A new FE.MAPS entry gets its own plate.
- *   a plate not yet restored  scorched basalt, split by cracks and chasms that glow like embers (also on the night side)
- *   a restored plate           the living surface, which comes to life with the elements (FE.restore.levels()):
- *                              earth gives soil and relief, water seas, fire melts the ice, air an atmosphere and clouds
- * When a plate is restored it heals over a few seconds, with a warm flash. The next battle has a gold seam.
+ * The planet starts scorched: basalt split by cracks that glow like embers (also on the night side). As battlefields are won
+ * it heals as a whole, toward the living surface, which comes to life with the elements (FE.restore.levels()): earth gives
+ * soil and relief, water seas, fire melts the ice, air an atmosphere and clouds.
+ *
+ * Every battle has a place on the planet, with a dotted route from each to the next, as far as the next battle (markers,
+ * drawn over the planet by drawMarkers). The places come from the planet's own heights: Desolate Seas lies in the deepest
+ * basin (a sea, once water comes back), The Shoreline on its edge, Extinct Caldera in a crater on the highest peak, the
+ * mountains and the canyon of The Mountain Pass up to the Temple on another high range. The Core is the heart of the planet.
+ * The player can drag the planet round; pointing at a battle in the list turns it to the front.
  *
  * The surface lives in textures (TW x TH, latitude and longitude), made once in small chunks so the page does not stall.
- * A disc (disc(n)) knows, for each of its pixels, where on the texture it looks and how much light it gets; draw() then
- * only samples (bilinear, so edges stay smooth) and shades.
- * FE.planet: ready(), disc(n), draw(c, disc, x, y, r, o), plateAt(nx, ny), face(i), step(dt), restored(i), NP.
- * Load after config.js and before worldmap.js. */
+ * FE.planet: ready(), disc(n), draw(c, disc, x, y, r, o), drawMarkers(c, x, y, r, o), markerAt(px, py, x, y, r), face(i),
+ * drag(dx, dy, r), step(dt), NP. Load after config.js and before worldmap.js. */
 FE.module(function (FE) {
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -36,30 +37,10 @@ FE.module(function (FE) {
   })();
   const ridge = (x, y, z, oct) => 1 - Math.abs(NOISE(x, y, z, oct) * 2 - 1);      // 1 along thin winding lines: cracks
 
-  // ---------------------------------------------------------------- the plates: points spread over the sphere, then put in a chain
-  const SEEDS = (() => {
-    const pts = [], g = Math.PI * (3 - Math.sqrt(5));
-    for (let i = 0; i < NP; i++) {
-      const y = 1 - (i + .5) / NP * 2, rr = Math.sqrt(1 - y * y), th = i * g + (hs(i, 1) - .5) * .5;
-      const p = [Math.cos(th) * rr, clamp(y + (hs(i, 2) - .5) * .12, -.98, .98), Math.sin(th) * rr], l = Math.hypot(...p);
-      pts.push(p.map(v => v / l));
-    }
-    const out = [], left = pts.slice(), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let at = [Math.cos(.25), Math.sin(.25), 0];                         // the first plate: near the equator
-    while (left.length) {
-      let bi = 0; left.forEach((p, i) => { if (dot(p, at) > dot(left[bi], at)) bi = i; });
-      at = left.splice(bi, 1)[0]; out.push(at);
-    }
-    return out;
-  })();
-  const SEEDX = SEEDS.map(p => ((Math.atan2(p[2], p[0]) / TAU * TW) % TW + TW) % TW);   // the texture column of each plate's middle
-  const SEEDLAT = SEEDS.map(p => Math.asin(clamp(p[1], -1, 1)));                        // and its latitude
-
   // ---------------------------------------------------------------- the textures, made in chunks
-  const HGT = new Float32Array(N), WET = new Float32Array(N), CLD = new Float32Array(N), BRD = new Float32Array(N);
-  const REG = new Uint8Array(N), DEAD = new Uint8ClampedArray(N * 3), DEMI = new Float32Array(N);
+  const HGT = new Float32Array(N), WET = new Float32Array(N), CLD = new Float32Array(N);
+  const DEAD = new Uint8ClampedArray(N * 3), DEMI = new Float32Array(N);
   const GDEAD = new Uint8Array(N * 4), GFIELD = new Uint8Array(N * 4);           // for the GPU: the scorched ground without baked cracks; edge, cloud, height, wet
-  const GWARP = new Float32Array(N * 4);                                         // for the GPU: how far each point is pushed before the nearest plate is found
   let made = 0;
   function makeRows(to) {
     for (; made < to; made++) {
@@ -69,12 +50,6 @@ FE.module(function (FE) {
         const h = NOISE(px * 2.2 + 10, py * 2.2 + 10, pz * 2.2 + 10, 5), m = NOISE(px * 2.8 + 40, py * 2.8 + 40, pz * 2.8 + 40, 3);
         HGT[i] = h; WET[i] = m;
         CLD[i] = NOISE(px * 3.5 + 70, py * 7 + 70, pz * 3.5 + 70, 4);                 // clouds are stretched along the winds
-        // which plate: the nearest seed to a warped point, so the edges wander like real fault lines
-        const wx = px + (NOISE(px * 2.6 + 100, py * 2.6, pz * 2.6, 3) - .5) * .42, wy = py + (NOISE(px * 2.6, py * 2.6 + 200, pz * 2.6, 3) - .5) * .42, wz = pz + (NOISE(px * 2.6, py * 2.6, pz * 2.6 + 300, 3) - .5) * .42;
-        let d1 = -9, d2 = -9, k = 0;
-        for (let s = 0; s < NP; s++) { const q = SEEDS[s], d = wx * q[0] + wy * q[1] + wz * q[2]; if (d > d1) { d2 = d1; d1 = d; k = s; } else if (d > d2) d2 = d; }
-        REG[i] = k; BRD[i] = (d1 - d2) / Math.hypot(wx, wy, wz);                       // 0 on the edge between two plates
-        GWARP[i * 4] = wx - px; GWARP[i * 4 + 1] = wy - py; GWARP[i * 4 + 2] = wz - pz;
         // the scorched surface: basalt, rusted ash in the lowlands, and cracks that glow
         const hi = clamp((h - .3) / .45, 0, 1), cr = ridge(px * 4.2 + 5, py * 4.2 + 5, pz * 4.2 + 5, 3), cf = ridge(px * 16 + 9, py * 16 + 9, pz * 16 + 9, 2);
         let c = mix([30, 26, 27], [96, 86, 80], Math.pow(hi, .8));
@@ -82,7 +57,7 @@ FE.module(function (FE) {
         c = mix(c, [c[0] * 1.18, c[1] * 1.12, c[2] * 1.1], clamp(NOISE(px * 30, py * 30, pz * 30, 2) - .35, 0, .6));   // grit
         c = mix(c, [150, 148, 150], .5 * clamp((pole - .82 - (h - .5) * .2) / .025, 0, 1));                                  // dirty frost
         GDEAD[i * 4] = c[0]; GDEAD[i * 4 + 1] = c[1]; GDEAD[i * 4 + 2] = c[2]; GDEAD[i * 4 + 3] = 255;
-        GFIELD[i * 4] = Math.min(255, BRD[i] * 8 * 255); GFIELD[i * 4 + 1] = CLD[i] * 255; GFIELD[i * 4 + 2] = h * 255; GFIELD[i * 4 + 3] = m * 255;
+        GFIELD[i * 4] = 0; GFIELD[i * 4 + 1] = CLD[i] * 255; GFIELD[i * 4 + 2] = h * 255; GFIELD[i * 4 + 3] = m * 255;
         const deep = Math.pow(clamp((cr - .955) / .045, 0, 1), 1.5), fine = clamp((cf - .955) / .045, 0, 1) * .5;
         c = mix(c, [14, 10, 10], Math.max(deep * .9, fine));
         DEAD[i * 3] = c[0]; DEAD[i * 3 + 1] = c[1]; DEAD[i * 3 + 2] = c[2];
@@ -138,31 +113,21 @@ FE.module(function (FE) {
   }
   let liveNew = true;                                                            // the GPU copy of the living surface must be sent again
 
-  // ---------------------------------------------------------------- the plates as they are now: broken, healing, restored
-  const ANIM = new Float32Array(NP).fill(-1), FLASH = new Float32Array(NP);
-  const TEX = new Uint8ClampedArray(N * 3), AUX = new Float32Array(N * 2);       // AUX: ember glow, sea shine
-  let dirty = true;
-  const restored = i => !!(FE.state.cleared && FE.state.cleared[FE.MAPS[i].id]);
-  function step(dt) {                                                            // plates heal over about three seconds
-    for (let i = 0; i < NP; i++) {
-      const t = restored(i) ? 1 : 0;
-      if (ANIM[i] < 0) { ANIM[i] = t; dirty = true; continue; }
-      if (ANIM[i] !== t) {
-        ANIM[i] += (t - ANIM[i]) * Math.min(1, dt * 1.3) + Math.sign(t - ANIM[i]) * dt * .05;
-        if (Math.abs(t - ANIM[i]) < .004 || (t - ANIM[i]) * Math.sign(t - .5) < 0) ANIM[i] = t;
-        dirty = true;
-      }
-      FLASH[i] = ANIM[i] > 0 && ANIM[i] < 1 ? Math.sin(ANIM[i] * Math.PI) : 0;
-    }
+  // ---------------------------------------------------------------- how healed the planet is: the share of battlefields won
+  const TEX = new Uint8ClampedArray(N * 3), AUX = new Float32Array(N * 2);       // AUX: ember glow, sea shine (the CPU renderer)
+  let dirty = true, HEAL = -1;
+  const healed = () => FE.MAPS.filter(m => FE.state.cleared && FE.state.cleared[m.id]).length / NP;
+  function step(dt) {                                                            // it heals over a few seconds after a win
+    const t = healed();
+    if (HEAL < 0) { HEAL = t; dirty = true; }
+    else if (Math.abs(t - HEAL) > .0005) { HEAL += (t - HEAL) * Math.min(1, dt * 1.2); dirty = true; }
   }
   function compose() {
+    const a = Math.max(0, HEAL);
     for (let i = 0; i < N; i++) {
-      const a = Math.max(0, ANIM[REG[i]]), b = BRD[i], o = i * 3;
-      const ls = .82 + .18 * clamp(b / .01, 0, 1);                               // a restored plate keeps a faint healed seam
-      const ds = .3 + .7 * clamp(b / .035, 0, 1);                                // a broken one is cut off by a dark chasm
-      TEX[o] = lerp(DEAD[o] * ds, LIVE[o] * ls, a); TEX[o + 1] = lerp(DEAD[o + 1] * ds, LIVE[o + 1] * ls, a); TEX[o + 2] = lerp(DEAD[o + 2] * ds, LIVE[o + 2] * ls, a);
-      AUX[i * 2] = (1 - a) * DEMI[i];                                             // (the glowing seams are drawn per pixel, in draw())
-      AUX[i * 2 + 1] = SEA[i] * a;
+      const o = i * 3;
+      TEX[o] = lerp(DEAD[o], LIVE[o], a); TEX[o + 1] = lerp(DEAD[o + 1], LIVE[o + 1], a); TEX[o + 2] = lerp(DEAD[o + 2], LIVE[o + 2], a);
+      AUX[i * 2] = (1 - a) * DEMI[i]; AUX[i * 2 + 1] = SEA[i] * a;
     }
     dirty = false;
   }
@@ -188,25 +153,182 @@ FE.module(function (FE) {
     return { cv, cx, img, pix: Float32Array.from(pix) };
   }
 
-  // ---------------------------------------------------------------- where the pointer is
-  // nx, ny: the point on the disc, -1 .. 1. The plate under it, or -1 off the planet.
-  let rot = 0, tilt = TILT;                                                      // tilt: the latitude at the middle of the disc
-  function plateAt(nx, ny) {
-    if (!ready()) return -1;
-    const r2 = nx * nx + ny * ny; if (r2 > 1) return -1;
-    const tl = glFail ? TILT : tilt, ct = Math.cos(tl), st = Math.sin(tl), nz = Math.sqrt(1 - r2), y2 = ny * ct - nz * st, z2 = ny * st + nz * ct;
-    const row = Math.round((Math.asin(clamp(-y2, -1, 1)) / Math.PI + .5) * (TH - 1)), u = ((Math.floor((Math.atan2(nx, z2) / TAU + .5) * TW + rot) % TW) + TW) % TW;
-    return REG[row * TW + u];
+  // ---------------------------------------------------------------- the battles on the planet: places, and the route between them
+  // A point of the planet is a unit vector [x, y, z]; its latitude is asin(y) and its longitude atan2(z, x), in the textures' terms.
+  const v3 = (lat, lon) => [Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)];
+  const ll = v => [Math.asin(clamp(v[1], -1, 1)), Math.atan2(v[2], v[0])];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const ang = (a, b) => Math.acos(clamp(dot(a, b), -1, 1));
+  function slerp(a, b, t) {
+    const w = ang(a, b); if (w < 1e-4) return a.slice();
+    const s = Math.sin(w), k1 = Math.sin((1 - t) * w) / s, k2 = Math.sin(t * w) / s;
+    return [a[0] * k1 + b[0] * k2, a[1] * k1 + b[1] * k2, a[2] * k1 + b[2] * k2];
   }
-  // the planet turns slowly; face(i) turns plate i to the front (face(-1): turn freely again)
-  let focus = -1;
-  const face = i => { focus = i; };
+  const off = (v, dlat, dlon) => { const [la, lo] = ll(v); return v3(clamp(la + dlat, -1.35, 1.35), lo + dlon); };
+  const texel = (x, y) => v3((y / (TH - 1) - .5) * Math.PI, x / TW * TAU);
+  // the land's own features: the deepest basin (it becomes a sea), the highest peak far from it (a dead volcano), another high
+  // range (the mountains), and the shore of the basin (just above the sea's highest level)
+  let SITES = null;
+  function sites() {
+    if (SITES || !ready()) return SITES;
+    const band = (fn) => { for (let y = Math.round(TH * .22); y < TH * .78; y += 2) for (let x = 0; x < TW; x += 2) fn(x, y, HGT[y * TW + x]); };
+    let sea = null, sh = 9; band((x, y, h) => { if (h < sh) { sh = h; sea = texel(x, y); } });
+    let vol = null, vh = -9; band((x, y, h) => { if (h > vh) { const v = texel(x, y); if (ang(v, sea) > 1.6) { vh = h; vol = v; } } });
+    let mnt = null, mh = -9; band((x, y, h) => { if (h > mh) { const v = texel(x, y); if (ang(v, sea) > 1.1 && ang(v, vol) > .75) { mh = h; mnt = v; } } });
+    let shore = null, sd = 9; band((x, y, h) => { if (h > .56 && h < .6) { const v = texel(x, y), a = ang(v, sea); if (a < sd) { sd = a; shore = v; } } });
+    return (SITES = { sea, volcano: vol, mountains: mnt, shore: shore || off(sea, .2, .2) });
+  }
+  // where each battle is. kind: dot, fort (a stronghold), boss, canyon (the pass: a line from a to b); the restored crossings
+  // share their old places; The Core is the planet's heart (core: no place on the surface).
+  let PLACES = null;
+  function places() {
+    if (PLACES) return PLACES;
+    const S = sites(); if (!S) return null;
+    const P = {}, put = (id, v, kind) => { P[id] = { v, kind: kind || 'dot' }; };
+    const start = off(S.sea, .3, 2.3);                                         // far from the sea: where the army first breaks through
+    put('breach', start); put('reclaim1', off(start, .06, .07)); put('reclaim2', off(start, -.04, .13)); put('reclaim3', off(start, .05, .19)); put('outpost', off(start, -.02, .27), 'fort');
+    put('deadwinds', off(slerp(P.outpost.v, S.sea, .5), .2, 0));
+    put('desolateseas', S.sea); put('shatteredmountains', S.mountains); put('extinctcaldera', S.volcano);
+    put('golem', off(S.volcano, -.1, .14), 'boss');
+    put('settlement', slerp(P.golem.v, S.shore, .5), 'fort');
+    put('shoreline', S.shore, 'fort');
+    put('army', slerp(S.shore, S.mountains, .3));
+    put('city', slerp(S.shore, S.mountains, .55), 'fort');
+    const temple = off(S.mountains, .1, .12), mouth = slerp(P.city.v, S.mountains, .55);
+    P.mountainpass = { v: slerp(mouth, temple, .5), kind: 'canyon', a: mouth, b: temple };
+    put('temple', temple, 'fort');
+    P.wrath = { v: slerp(mouth, temple, .5), kind: 'canyon', a: temple, b: mouth };
+    put('primordial', off(temple, -.09, .07), 'boss');
+    put('bastion', slerp(temple, start, .45), 'fort');
+    put('xeros', slerp(P.bastion.v, start, .55), 'boss');
+    P.thecore = { core: true };
+    FE.MAPS.forEach((m, i) => {
+      if (P[m.id]) return;
+      if (m.cross && P[m.cross]) { P[m.id] = { v: P[m.cross].v, kind: 'dot', restored: true }; return; }
+      const prev = i ? P[FE.MAPS[i - 1].id] : null;                             // a map added later: a little on from the one before it
+      P[m.id] = { v: prev && prev.v ? off(prev.v, .05, .12) : start, kind: 'dot' };
+    });
+    return (PLACES = P);
+  }
+  // where a point of the planet shows on the disc (x, y: -1 .. 1; z > 0: on the side we see), as the planet is turned now
+  let rot = 0, tilt = TILT;
+  function project(v) {
+    const [lat, lonT] = ll(v), lonS = lonT - Math.PI - rot * TAU / TW;
+    const nx = Math.cos(lat) * Math.sin(lonS), z2 = Math.cos(lat) * Math.cos(lonS), y2 = -Math.sin(lat);
+    const tl = glFail ? TILT : tilt, ct = Math.cos(tl), st = Math.sin(tl);
+    return { x: nx, y: y2 * ct + z2 * st, z: -y2 * st + z2 * ct };
+  }
+  // a small circle on the planet (a crater's rim), as points
+  function circle(c, rad, n) {
+    const up = Math.abs(c[1]) > .9 ? [1, 0, 0] : [0, 1, 0], e1 = [c[1] * up[2] - c[2] * up[1], c[2] * up[0] - c[0] * up[2], c[0] * up[1] - c[1] * up[0]], l = Math.hypot(...e1);
+    e1.forEach((x, i) => { e1[i] = x / l; });
+    const e2 = [c[1] * e1[2] - c[2] * e1[1], c[2] * e1[0] - c[0] * e1[2], c[0] * e1[1] - c[1] * e1[0]], out = [];
+    for (let k = 0; k < n; k++) { const t = k / n * TAU, a = Math.cos(t) * Math.sin(rad), b = Math.sin(t) * Math.sin(rad), cr = Math.cos(rad); out.push([c[0] * cr + e1[0] * a + e2[0] * b, c[1] * cr + e1[1] * a + e2[1] * b, c[2] * cr + e1[2] * a + e2[2] * b]); }
+    return out;
+  }
+  // the canyon of the pass: a jagged line between its two ends (the same every time)
+  function canyonPts(m) {
+    if (m.pts) return m.pts;
+    const n = 26, out = [];
+    for (let k = 0; k <= n; k++) { const t = k / n, j = k && k < n ? (hs(k, 7) - .5) * .05 : 0; out.push(off(slerp(m.a, m.b, t), j, (hs(k, 9) - .5) * .05)); }
+    return (m.pts = out);
+  }
+  // the markers, the route and the land's features, over the planet drawn at (x, y) with radius R.
+  // o: { T, hl (the map pointed at, or -1), next (the next battle), mini }
+  function drawMarkers(c, x, y, R, o) {
+    const P = places(); if (!P) return;
+    const ms = FE.MAPS, T = o.T || 0, mini = !!o.mini, next = o.next, hl = o.hl == null ? -1 : o.hl;
+    const cl = i => !!(FE.state.cleared && FE.state.cleared[ms[i].id]);
+    const scr = v => { const p = project(v); return { x: x + p.x * R, y: y + p.y * R, z: p.z }; };
+    const poly = (pts, close) => { c.beginPath(); let pen = false; pts.forEach(v => { const p = scr(v); if (p.z > .02) { pen ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y); pen = true; } else pen = false; }); if (close) c.closePath(); };
+    c.save(); c.lineCap = c.lineJoin = 'round';
+    // the dead volcano: a crater on the highest peak (it glows again once the caldera lives)
+    const S = sites(), vp = scr(S.volcano);
+    if (vp.z > 0) {
+      const rim = circle(S.volcano, .075, 28), warm = cl(ms.findIndex(m => m.id === 'caldera')) ? 1 : 0;
+      poly(rim, true); c.fillStyle = warm ? 'rgba(120,40,10,.55)' : 'rgba(10,8,10,.55)'; c.fill();
+      c.strokeStyle = 'rgba(230,205,185,.6)'; c.lineWidth = mini ? .7 : 1.3; c.stroke();
+      poly(circle(S.volcano, .04, 20), true); c.strokeStyle = 'rgba(230,205,185,.3)'; c.lineWidth = mini ? .5 : 1; c.stroke();
+      if (warm) { const g = c.createRadialGradient(vp.x, vp.y, 0, vp.x, vp.y, R * .07); g.addColorStop(0, 'rgba(255,170,80,.6)'); g.addColorStop(1, 'rgba(255,120,50,0)'); c.fillStyle = g; c.beginPath(); c.arc(vp.x, vp.y, R * .07, 0, TAU); c.fill(); }
+    }
+    // the route: dotted arcs from each battle to the next, as far as the next battle
+    const last = next >= 0 ? next : ms.length - 1;
+    const end = m => m.kind === 'canyon' ? m.b : m.v, beg = m => m.kind === 'canyon' ? m.a : m.v;
+    for (let i = 1; i <= last; i++) {
+      const A = P[ms[i - 1].id], B = P[ms[i].id];
+      if (!A || !B || A.core || B.core) continue;
+      const a = end(A), b = beg(B), n = Math.max(3, Math.ceil(ang(a, b) * 40)), pts = [];
+      for (let k = 0; k <= n; k++) pts.push(slerp(a, b, k / n));
+      c.setLineDash(mini ? [1, 2.2] : [2, 5]); c.lineWidth = mini ? .8 : 1.4;
+      c.strokeStyle = i === next ? `rgba(255,211,107,${.6 + .3 * Math.sin(T * 3)})` : 'rgba(225,232,255,.55)';
+      poly(pts); c.stroke();
+    }
+    c.setLineDash([]);
+    // the battles: a dot, a square (a stronghold), a diamond (a boss), or the canyon of the pass
+    for (let i = 0; i < ms.length; i++) {
+      const m = P[ms[i].id]; if (!m || m.core) continue;
+      const on = cl(i), isNext = i === next, lit = i === hl;
+      if (!on && !isNext && !lit) continue;                                       // what lies beyond the next battle is not known yet
+      const col = isNext ? '#ffd36b' : on ? '#e9eefc' : '#aab4d8';
+      if (m.kind === 'canyon') {                                                  // the pass: a dark cut with a bright rim; strong when pointed at
+        const pts = canyonPts(m), strong = lit || isNext;
+        poly(pts); c.strokeStyle = 'rgba(6,6,12,.85)'; c.lineWidth = mini ? 1.6 : (strong ? 5 : 3.5); c.stroke();
+        c.strokeStyle = strong ? (isNext && !lit ? 'rgba(255,211,107,.9)' : 'rgba(240,244,255,.95)') : 'rgba(225,232,255,.5)'; c.lineWidth = mini ? .6 : (strong ? 1.6 : 1); c.stroke();
+        continue;
+      }
+      const p = scr(m.v); if (p.z <= 0) continue;
+      const sz = (mini ? 1.8 : 4.6) * (.55 + .45 * p.z);                       // (smaller toward the edge of the planet)
+      c.beginPath();
+      if (m.kind === 'fort') c.rect(p.x - sz, p.y - sz, sz * 2, sz * 2);
+      else if (m.kind === 'boss') { c.moveTo(p.x, p.y - sz * 1.3); c.lineTo(p.x + sz * 1.1, p.y); c.lineTo(p.x, p.y + sz * 1.3); c.lineTo(p.x - sz * 1.1, p.y); c.closePath(); }
+      else c.arc(p.x, p.y, sz * .8, 0, TAU);
+      c.fillStyle = on ? col : 'rgba(6,9,26,.85)'; c.fill();
+      c.strokeStyle = col; c.lineWidth = mini ? .8 : 1.4; c.stroke();
+      if (m.restored) { c.beginPath(); c.arc(p.x, p.y, sz * 1.7, 0, TAU); c.strokeStyle = 'rgba(160,230,170,.7)'; c.lineWidth = mini ? .6 : 1; c.stroke(); }
+      if (isNext && !mini) { const q = (T * .8) % 1; c.beginPath(); c.arc(p.x, p.y, sz * (1.6 + 2 * q), 0, TAU); c.strokeStyle = `rgba(255,211,107,${.8 * (1 - q)})`; c.lineWidth = 1.2; c.stroke(); }
+      if (lit) { c.beginPath(); c.arc(p.x, p.y, sz * 2.2, 0, TAU); c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 1.6; c.stroke(); }
+    }
+    // The Core, pointed at: the outline of a sphere deep inside the planet
+    if (hl >= 0 && P[ms[hl].id] && P[ms[hl].id].core) {
+      const r = R * .34, q = .5 + .5 * Math.sin(T * 2);
+      const g = c.createRadialGradient(x, y, 0, x, y, r * 1.4); g.addColorStop(0, `rgba(255,236,190,${.25 + .15 * q})`); g.addColorStop(1, 'rgba(255,211,107,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 1.4, 0, TAU); c.fill();
+      c.setLineDash([4, 4]); c.strokeStyle = 'rgba(255,240,200,.9)'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke();
+      c.setLineDash([]); c.beginPath(); c.ellipse(x, y, r, r * .3, 0, 0, TAU); c.strokeStyle = 'rgba(255,240,200,.35)'; c.lineWidth = 1; c.stroke();
+    }
+    c.restore();
+  }
+  // the battle at a point of the screen (px, py; the planet drawn at x, y with radius R), or -1. Only battles that are shown.
+  function markerAt(px, py, x, y, R) {
+    const P = places(); if (!P) return -1;
+    const ms = FE.MAPS, next = ms.findIndex(m => !FE.state.cleared[m.id]);
+    let best = -1, bd = 14;
+    ms.forEach((mp, i) => {
+      const m = P[mp.id]; if (!m || m.core || !(FE.state.cleared[mp.id] || i === next)) return;
+      const pts = m.kind === 'canyon' ? canyonPts(m) : [m.v];
+      for (const v of pts) { const p = project(v); if (p.z <= 0) continue; const d = Math.hypot(x + p.x * R - px, y + p.y * R - py); if (d <= bd) { bd = d; best = i; } }
+    });
+    return best;
+  }
+  // turning: slowly by itself; face(i) turns battle i to the front (face(-1): free again); drag() turns it by hand
+  let focus = null, held = 0;
+  function face(i) {
+    const P = places(), m = i >= 0 && P ? P[FE.MAPS[i].id] : null;
+    focus = m && m.v ? m.v : null;
+  }
+  function drag(dx, dy, R) {
+    focus = null; held = 4;                                                       // it stays where it was left for a few seconds
+    rot = ((rot - dx / R * TW / TAU) % TW + TW) % TW;
+    if (!glFail) tilt = clamp(tilt + dy / R, -1.2, 1.2);
+  }
   function turn(dt) {
-    const tt = focus >= 0 && !glFail ? clamp(SEEDLAT[focus], -1.1, 1.1) : TILT;       // the GPU can also tip the planet (the CPU tables are made for one tilt)
-    tilt += (tt - tilt) * Math.min(1, dt * 7);
-    if (focus < 0) { rot = (rot + dt * 4.2) % TW; return; }
-    let d = (SEEDX[focus] - TW / 2) - rot; d = ((d % TW) + TW * 1.5) % TW - TW / 2;  // the short way round
-    rot = ((rot + d * Math.min(1, dt * 7)) % TW + TW) % TW;
+    held = Math.max(0, held - dt);
+    const tt = focus && !glFail ? clamp(ll(focus)[0], -1.1, 1.1) : held > 0 ? tilt : TILT;   // (the CPU renderer's tables are made for one tilt)
+    tilt += (tt - tilt) * Math.min(1, dt * (focus ? 7 : 1.2));
+    if (focus) {
+      let d = (ll(focus)[1] - Math.PI) / TAU * TW - rot; d = ((d % TW) + TW * 1.5) % TW - TW / 2;   // the short way round
+      rot = ((rot + d * Math.min(1, dt * 7)) % TW + TW) % TW;
+    } else if (held <= 0) rot = (rot + dt * 4.2) % TW;
   }
 
   // ---------------------------------------------------------------- one picture of the planet, on the CPU (when there is no WebGL 2)
@@ -215,7 +337,7 @@ FE.module(function (FE) {
     if (dirty) compose();
     const d = D.img.data, P = D.pix, L = o.L, T = o.T || 0, sun = o.lit ? 1.12 : 1;
     const cl = clamp(L.air * .8 + L.water * .5 - .25, 0, .9), cr = rot * 1.25, cth = .62 - cl * .3, rimA = .22 + .78 * L.air;
-    const hl = o.hl == null ? -1 : o.hl, nx = o.next == null ? -1 : o.next, gold = .55 + .45 * Math.sin(T * 3), breathe = .84 + .16 * Math.sin(T * 1.6);   // the embers breathe
+    const breathe = .84 + .16 * Math.sin(T * 1.6);                               // the embers breathe
     for (let j = 0; j < P.length; j += 7) {
       const p = P[j], fr = P[j + 1], fu = P[j + 2] + rot, sh = P[j + 3] * sun;
       // bilinear sample of the composed surface
@@ -233,24 +355,9 @@ FE.module(function (FE) {
         R = lerp(R, 240, ca); G = lerp(G, 244, ca); B = lerp(B, 250, ca);
       }
       R *= sh; G *= sh; B *= sh;
-      const ra = REG[a], rb = REG[b], re = REG[e], rf = REG[f];
-      const fl = FLASH[ra] * w00 + FLASH[rb] * w10 + FLASH[re] * w01 + FLASH[rf] * w11;
-      const bd = BRD[a] * w00 + BRD[b] * w10 + BRD[e] * w01 + BRD[f] * w11;            // smooth distance to the nearest plate edge
-      const broken = (1 - ANIM[ra]) * w00 + (1 - ANIM[rb]) * w10 + (1 - ANIM[re]) * w01 + (1 - ANIM[rf]) * w11;
-      const seam = broken > 0 ? broken * (.62 * Math.pow(1 - clamp(bd / .013, 0, 1), 2) + .22 * Math.pow(1 - clamp(bd / .04, 0, 1), 3)) : 0;
-      const glow = (emi + seam) * breathe;
+      const glow = emi * breathe;
       R += glow * 255; G += glow * 92; B += glow * 30;
       if (spc > 0) { const s = spc * P[j + 6] * 230 * sun; R += s; G += s; B += s * .95; }
-      if (fl > 0) { R += fl * 120; G += fl * 100; B += fl * 60; }
-      if (hl >= 0 || nx >= 0) {                                                       // the plate you point at, the next battle: a smooth line along its edge
-        if (ra === hl || rb === hl || re === hl || rf === hl || ra === nx || rb === nx || re === nx || rf === nx) {
-          const line = Math.pow(1 - clamp(bd / .016, 0, 1), 1.8);
-          const mh = (ra === hl) * w00 + (rb === hl) * w10 + (re === hl) * w01 + (rf === hl) * w11;
-          const mn = (ra === nx) * w00 + (rb === nx) * w10 + (re === nx) * w01 + (rf === nx) * w11;
-          if (mh > 0) { R = R * (1 + .18 * mh) + mh * line * 170; G = G * (1 + .2 * mh) + mh * line * 190; B = B * (1 + .26 * mh) + mh * line * 225; }
-          if (mn > 0) { const k = mn * line * gold; R += k * 255; G += k * 196; B += k * 86; }
-        }
-      }
       const rim = P[j + 5] * rimA;                                                   // the air glows at the edge
       const o4 = p * 4;
       d[o4] = R + rim * 70; d[o4 + 1] = G + rim * 120; d[o4 + 2] = B + rim * 210; d[o4 + 3] = 255 * P[j + 4];
@@ -272,11 +379,9 @@ void main() { vP = vec2(aPos.x, -aPos.y); gl_Position = vec4(aPos, 0.0, 1.0); }`
   const FS = `#version 300 es
 precision highp float; precision highp int;
 in vec2 vP; out vec4 oc;
-uniform sampler2D uLive, uDead, uField, uWarp;
-uniform vec3 uSeeds[${MAXP}]; uniform int uNP;
+uniform sampler2D uLive, uDead, uField;
 uniform float uRot, uT, uCl, uCth, uRimA, uSun, uGold, uBreathe, uPx, uDetail;
-uniform int uHl, uNext;
-uniform float uAnim[${MAXP}], uFlash[${MAXP}];
+uniform float uHeal;
 uniform vec3 uLight, uHalf;
 const float TW = ${TW}.0, TH = ${TH}.0, PI = 3.14159265, TAU = 6.2831853;
 uniform float uTilt;
@@ -300,30 +405,19 @@ void main() {
   // the point on the planet itself (it turns with the ground), for the fine detail
   float lonT = fu / TW * TAU;
   vec3 P = vec3(cos(lat) * cos(lonT), sin(lat), cos(lat) * sin(lonT));
-  // which plate: the nearest plate middle to this point, pushed by the smooth warp field (worked out per pixel, so the
-  // edges are exact at any size). k1 is this pixel's plate, k2 the plate across the nearest edge.
-  vec3 q = normalize(P + texture(uWarp, uv).xyz);
-  float d1 = -9.0, d2 = -9.0; int k1 = 0, k2 = 0;
-  for (int s = 0; s < ${MAXP}; s++) {
-    if (s >= uNP) break;
-    float d = dot(q, uSeeds[s]);
-    if (d > d1) { d2 = d1; k2 = k1; d1 = d; k1 = s; } else if (d > d2) { d2 = d; k2 = s; }
-  }
-  float bd = d1 - d2, kin = clamp(bd / max(fwidth(bd) * 1.5, 1e-5) * 0.5 + 0.5, 0.0, 1.0);   // 1 inside, 0.5 on the edge: smooth edges
-  float heal = mix(uAnim[k2], uAnim[k1], kin), flash = mix(uFlash[k2], uFlash[k1], kin);
+  float heal = uHeal;
   vec4 fld = texture(uField, uv);
   float h = fld.b, hi = clamp((h - 0.3) / 0.45, 0.0, 1.0);
-  // the scorched ground: grit, cracks that glow in the lowlands, chasms along the plate edges
+  // the scorched ground: grit, and cracks that glow in the lowlands
   vec3 dead = texture(uDead, uv).rgb;
   float grit = fbm(P * 70.0, 2), cr = ridge(P * 4.2 + 5.0, 4), cf = ridge(P * 16.0 + 9.0, 3), cx = ridge(P * 44.0 + 3.0, 2);
   dead *= 0.82 + 0.36 * grit;
   float crazed = smoothstep(0.5, 0.75, fbm(P * 3.0 + 40.0, 2));                  // only some ground is crazed with hair cracks
   float deep = pow(line(cr, 0.955), 1.4), fine = line(cf, 0.95) * 0.5 * uDetail, hair = line(cx, 0.95) * 0.22 * crazed * uDetail;   // (a small planet shows only the big cracks)
   dead = mix(dead, vec3(0.05, 0.04, 0.04), max(deep * 0.9, max(fine, hair)));
-  dead *= 0.3 + 0.7 * clamp(bd / 0.035, 0.0, 1.0);
   // the living ground, with fine relief so it does not look painted
   vec4 lv = texture(uLive, uv);
-  vec3 live = lv.rgb * (0.86 + 0.28 * fbm(P * 48.0, 3)) * (0.82 + 0.18 * clamp(bd / 0.01, 0.0, 1.0));
+  vec3 live = lv.rgb * (0.86 + 0.28 * fbm(P * 48.0, 3));
   vec3 c = mix(dead, live, heal);
   // clouds, a little faster than the ground, with wisps
   if (uCl > 0.0) {
@@ -338,38 +432,28 @@ void main() {
   float ndl = dot(n, uLight), light = clamp(ndl, 0.0, 1.0), soft = clamp((ndl + 0.12) / 1.12, 0.0, 1.0);
   float sh = (0.03 + 0.97 * pow(light, 0.85) * 0.9 + 0.1 * soft * soft) * uSun;
   c *= sh;
-  // the glow of the broken ground: cracks and the seams between plates (it shows on the night side too)
-  float broken = 1.0 - heal;
-  float seam = 0.62 * pow(1.0 - clamp(bd / 0.013, 0.0, 1.0), 2.0) + 0.22 * pow(1.0 - clamp(bd / 0.04, 0.0, 1.0), 3.0);
-  float emi = broken * (deep * (0.18 + 0.45 * (1.0 - hi)) + fine * 0.12 + seam) * uBreathe;
+  // the glow of the broken ground: its cracks (it shows on the night side too)
+  float emi = (1.0 - heal) * (deep * (0.18 + 0.45 * (1.0 - hi)) + fine * 0.12) * uBreathe;
   c += emi * vec3(1.0, 0.36, 0.12);
   c += lv.a * heal * pow(clamp(dot(n, uHalf), 0.0, 1.0), 60.0) * 0.9 * uSun;      // the sun on the sea
-  c += flash * vec3(0.47, 0.39, 0.24);
-  // the plate under the pointer, and the next battle: a line along the edge
-  float edge = pow(1.0 - clamp(bd / 0.016, 0.0, 1.0), 1.8);
-  float mh = (k1 == uHl ? kin : 0.0) + (k2 == uHl ? 1.0 - kin : 0.0);
-  float mn = (k1 == uNext ? kin : 0.0) + (k2 == uNext ? 1.0 - kin : 0.0);
-  c = c * (1.0 + vec3(0.08, 0.1, 0.14) * mh) + mh * edge * vec3(0.67, 0.75, 0.88);
-  c += mn * edge * uGold * vec3(1.0, 0.77, 0.34);
   c += pow(1.0 - nz, 2.2) * uRimA * vec3(0.27, 0.47, 0.82);                          // the air glows at the edge
   float a = clamp((1.0 - sqrt(r2)) * uPx, 0.0, 1.0);
   oc = vec4(c * a, a);
 }`;
   let gl = null, glc = null, glFail = /[?&]cpu\b/.test(location.search),   // game.html?cpu: test the CPU renderer
      prog = null, U = {}, TX = {}, glLiveSent = false;
-  const animBuf = new Float32Array(MAXP), flashBuf = new Float32Array(MAXP);
   function glInit() {
     try {
       glc = document.createElement('canvas');
       gl = glc.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: true, preserveDrawingBuffer: false });
-      if (!gl || NP > MAXP) throw new Error('no webgl2');
+      if (!gl) throw new Error('no webgl2');
       const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
       prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
       gl.useProgram(prog);
       const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       const ap = gl.getAttribLocation(prog, 'aPos'); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 0, 0);
-      ['uLive', 'uDead', 'uField', 'uWarp', 'uSeeds', 'uNP', 'uTilt', 'uRot', 'uT', 'uCl', 'uCth', 'uRimA', 'uSun', 'uHl', 'uNext', 'uGold', 'uBreathe', 'uPx', 'uDetail', 'uLight', 'uHalf', 'uAnim', 'uFlash']
+      ['uLive', 'uDead', 'uField', 'uTilt', 'uRot', 'uT', 'uCl', 'uCth', 'uRimA', 'uSun', 'uGold', 'uBreathe', 'uPx', 'uDetail', 'uLight', 'uHalf', 'uHeal']
         .forEach(k => { U[k] = gl.getUniformLocation(prog, k); });
       const mk = (unit, name, data, fmt, nearest) => {
         const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -381,8 +465,7 @@ void main() {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, nearest ? gl.NEAREST : gl.LINEAR);
         gl.uniform1i(U[name], unit); TX[name] = t;
       };
-      mk(0, 'uLive', GLIVE); mk(1, 'uDead', GDEAD); mk(2, 'uField', GFIELD); mk(3, 'uWarp', GWARP, 'f');
-      gl.uniform3fv(U.uSeeds, new Float32Array(SEEDS.flat())); gl.uniform1i(U.uNP, NP);
+      mk(0, 'uLive', GLIVE); mk(1, 'uDead', GDEAD); mk(2, 'uField', GFIELD);
       gl.uniform3fv(U.uLight, LIGHT); gl.uniform3fv(U.uHalf, HALF);
       glLiveSent = true; liveNew = false;
       return true;
@@ -395,11 +478,9 @@ void main() {
     gl.viewport(0, 0, n, n);
     if (liveNew) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TX.uLive); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TW, TH, gl.RGBA, gl.UNSIGNED_BYTE, GLIVE); liveNew = false; }
     const L = o.L, T = o.T || 0, cl = clamp(L.air * .8 + L.water * .5 - .25, 0, .9);
-    for (let i = 0; i < NP; i++) { animBuf[i] = Math.max(0, ANIM[i]); flashBuf[i] = FLASH[i]; }
-    gl.uniform1fv(U.uAnim, animBuf); gl.uniform1fv(U.uFlash, flashBuf);
+    gl.uniform1f(U.uHeal, Math.max(0, HEAL));
     gl.uniform1f(U.uTilt, tilt); gl.uniform1f(U.uRot, rot); gl.uniform1f(U.uT, T); gl.uniform1f(U.uCl, cl); gl.uniform1f(U.uCth, .62 - cl * .3);
     gl.uniform1f(U.uRimA, .22 + .78 * L.air); gl.uniform1f(U.uSun, o.lit ? 1.12 : 1);
-    gl.uniform1i(U.uHl, o.hl == null ? -1 : o.hl); gl.uniform1i(U.uNext, o.next == null ? -1 : o.next);
     gl.uniform1f(U.uGold, .55 + .45 * Math.sin(T * 3)); gl.uniform1f(U.uBreathe, .84 + .16 * Math.sin(T * 1.6)); gl.uniform1f(U.uPx, n / 2); gl.uniform1f(U.uDetail, clamp((n - 160) / 500, 0, 1));
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -408,8 +489,7 @@ void main() {
   }
 
   // ---------------------------------------------------------------- one picture of the planet
-  // D: a disc (disc(n): n pixels across). o: { L (levels), T (seconds), hl (plate to light up, or -1), next (the next battle's
-  // plate, or -1), lit (a warm sun) }. Returns false while the textures are still being made.
+  // D: a disc (disc(n): n pixels across). o: { L (levels), T (seconds), lit (a warm sun) }. Returns false while the textures are still being made.
   function draw(c, D, x, y, r, o) {
     if (!ready()) return false;
     if (paintLive(o.L)) dirty = true;
@@ -418,5 +498,5 @@ void main() {
     return drawCPU(c, D, x, y, r, o);
   }
 
-  FE.planet = { ready, disc, draw, plateAt, face, step(dt) { step(dt); turn(dt); }, restored, NP, get rot() { return rot; } };
+  FE.planet = { ready, disc, draw, drawMarkers, markerAt, face, drag, step(dt) { step(dt); turn(dt); }, NP, get rot() { return rot; } };
 });
