@@ -11,7 +11,7 @@
  *   done   optional: true once the player has done what the hint says (the hint then closes by itself)
  * Steps a saved game is already past are opened at once with no hint. TESTING ONLY and game.html?dev open everything.
  * The hints can be turned off in the settings menu; the parts still arrive one at a time. What has been seen is saved with the
- * game (state.ob). Load after forestplay.js, hover.js and worldmap.js. */
+ * game (state.ob). Load after hover.js and worldmap.js. */
 FE.module(function (FE) {
   const $ = FE.$, FOR = FE.forest, IDS = FE.ELEMENTS.map(e => e.id);
   const HINT_KEY = 'four-elements-hints-v1';
@@ -47,8 +47,6 @@ FE.module(function (FE) {
       text: () => 'A vessel has grown, and the building map is open: to the left of this layer. Your first nexus stands there, making essence. Buildings give more production, stronger units and other elements. Click here, or press the left arrow.' },
     { id: 'world', view: 0, when: () => seen('bmap'), at: 'wm', side: 'left',
       text: () => 'Click the planet in the top right corner, or press the right arrow, to see the whole planet: every battlefield, the five tiers of restoration and what to do next.' },
-    { id: 'quests', view: 0, when: () => shown('fp-qb'), els: ['fp-qb'], at: 'fp-qb', side: 'bottom',
-      text: () => 'Quests are open. A quest is a task with a time limit. Finish it for a reward. Fail it and you pay a price.' },
     { id: 'ext', view: 0, when: () => shown('fz-ext'), els: ['fz-ext'], at: 'fz-ext', side: 'bottom',
       text: () => `You can now ${FOR.extWord()} the ${FOR.vname(F().cur, fe().tier)}. You lose the vessel and its builds, but you get crystals.${FE.state.layer2 ? '' : ' The first crystal opens layer 2.'}` },
     { id: 'army', view: 2, when: () => FE.state.layer2, at: 'units', side: 'left',

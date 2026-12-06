@@ -7,22 +7,28 @@
  * The shop (the panel on the right) shows one square frame per building, two to a row, in collapsible tiers. Under each frame
  * are its price and its element; the pointer on a frame shows what the building does and its synergy.
  *
- * Every building has one fixed element (TYPES[type].el); there are no element variants of a building. The exception is the
- * elemental nexus: there is one per element (four different buildings), never more. The first one, of the element the game
- * started on, is free when the map opens. Owning the nexus of another element opens that element on layer 1, and a building
- * can only be bought once its element is open. Once the world reaches restoration Tier 3 (restore.js) every nexus can be
- * upgraded: that makes more essence and makes every synergy of that element's buildings stronger. Each nexus counts 25% of
- * restoration Tier 3, and each building bought or nexus upgraded adds a little.
+ * Every building has one fixed element (TYPES[type].el, 'neutral' for none). The elemental nexus is one building for each
+ * element. The first nexus, of the element the game started on, is free when the map opens. Owning a nexus of another element
+ * opens that element on layer 1, and a building can only be bought once its element is open. You can own several nexuses of an
+ * element, cheaply, but each one makes less essence than the one before it (NEXUS_DIM). Once the world reaches restoration
+ * Tier 3 (restore.js) every nexus can be upgraded: that makes more essence and makes every synergy of that element's buildings
+ * stronger. Each nexus counts 25% of restoration Tier 3, and each building bought or nexus upgraded adds a little.
  *
- * Tier 1: the attunement stone (neutral). Tier 2: the nexuses and every other building.
+ * Shapes: a building is a set of tiles (cells). The healing spring is a cross, the resonance totem a T, the vault ring a
+ * square ring with a 2 x 2 hole. Turnable buildings (the amplifier, the totem) are turned with R or the Turn button.
+ *
+ * Tier 1: the neutral buildings (attunement stone, vault ring). Tier 2: the nexuses and every elemental building.
+ * Tier 3: buildings made by MERGING. When a formation of placed buildings matches a blueprint you bought in the Echoes tree
+ * (blueprints.js), the map highlights it and offers to merge. The merged building takes the tiles of everything that merged;
+ * it is one building, so the synergies the parts had with each other stop. RECIPES lists the formations.
  *
  * Synergies (SYN): each building has its own. A synergy only works between buildings that touch: they share an edge (a corner
  * is not enough). Links are drawn on the map. The amplifier's synergy is its chain: an amplifier passes its boost to the
- * building in front of it.
+ * building in front of it. The resonance totem multiplies the neutral buildings attached to its three ends.
  *
  * What it gives the rest of the game: FE.bldMult(element) (layer 1 production, forest.js), FE.bldMom(element) (momentum,
  * forest.js), FE.combatRegen() (combat.js), FE.unitStats (wrapped: attack and health). FE.bld is the interface.
- * Load after worldmap.js and before restore.js and onboard.js. */
+ * Load after worldmap.js and before restore.js, blueprints.js and onboard.js. */
 FE.module(function (FE) {
   const $ = FE.$, TAU = Math.PI * 2, IDS = FE.ELEMENTS.map(e => e.id), FOR = FE.forest;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -34,76 +40,147 @@ FE.module(function (FE) {
   const NEUTRAL = { core: '#ffffff', mid: '#c9cfdf', edge: '#7c8499', glow: '#d6dcf0', acc: '#ffffff', dk: '#5b6275' };
   const pal = el => FE.PAL[el] || NEUTRAL;
 
+  // ---------------------------------------------------------------- shapes
+  // cells: the tiles of a building, [x, y] from its top left. rot turns them a quarter clockwise, k times, and puts them back at 0, 0.
+  const rect = (w, h) => { const c = []; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) c.push([x, y]); return c; };
+  const norm = c => { const mx = Math.min(...c.map(q => q[0])), my = Math.min(...c.map(q => q[1])); return c.map(([x, y]) => [x - mx, y - my]); };
+  const turnCells = (c, k) => { for (let i = 0; i < (k | 0) % 4; i++) c = c.map(([x, y]) => [-y, x]); return c; };
+  const rot = (c, k) => norm(turnCells(c, k));
+  const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];            // north, east, south, west: a building turned r quarters faces DIRS[r]
+
   // ---------------------------------------------------------------- numbers
-  // el: the building's one element ('neutral' for none; the nexus takes the element it is bought for). tier: its section in the
-  // shop. cost: essence for the first; grow: each one after costs that many times more. size: tiles on a side (or w x h).
-  // syn: the building's own synergy (SYN). bulk: the buy x1 / x10 / x50 button applies to it.
+  // el: the building's one element ('neutral' for none). tier: its section in the shop. cost: essence for the first; grow: each one
+  // after costs that many times more. w x h (or cells): its tiles. syn: the building's own synergy (SYN). bulk: the buy x1 / x10 / x50
+  // button applies to it. turn: it can be turned. front: the tiles (by index in cells) an amplifier faces with.
   const TYPES = {
-    nexus:   { name: 'Elemental Nexus',  tier: 2, size: 2, syn: 'confluence', short: 'nexus',
-               text: 'Makes essence. Owning it opens its element on layer 1. One per element.' },
-    stone:   { name: 'Attunement Stone', tier: 1, el: 'neutral', size: 1, cost: 10, grow: 1.12, bulk: true, syn: 'attune', short: 'stone',
+    nexus:   { name: 'Elemental Nexus',  tier: 2, w: 2, h: 2, syn: 'confluence', short: 'nexus',
+               text: 'Makes essence. Owning one opens its element on layer 1. You can own several of one element: each one makes less than the one before.' },
+    stone:   { name: 'Attunement Stone', tier: 1, el: 'neutral', w: 1, h: 1, cost: 10, grow: 1.12, bulk: true, syn: 'attune', short: 'stone',
                text: 'A neutral stone. On its own it does nothing: it multiplies the element of each building it touches.' },
-    pylon:   { name: 'Conduit Pylon',    tier: 2, el: 'air',   size: 1, cost: 90,  grow: 1.3,  syn: 'relay', short: 'pylon',
+    frame:   { name: 'Vault Ring',       tier: 1, el: 'neutral', w: 4, h: 4, hole: [[1, 1], [2, 1], [1, 2], [2, 2]], cost: 300, grow: 1.5, syn: 'vault', short: 'vault ring',
+               text: 'A neutral ring, 4 × 4 with a 2 × 2 hole. Fill the hole with buildings and seal it: they become one neutral building, and everything inside works 1.5 times as well.' },
+    pylon:   { name: 'Conduit Pylon',    tier: 2, el: 'air',   w: 1, h: 1, cost: 90,  grow: 1.3,  syn: 'relay', short: 'pylon',
                text: 'Air makes 8% more on layer 1.' },
     amp:     { name: 'Amplifier',        tier: 2, el: 'air',   w: 1, h: 2, cost: 60, grow: 1.4, syn: 'focus', short: 'amplifier', turn: true,
                text: 'Faces one way (the arrows). The building in front of it works 1.2 times as well.' },
-    spring:  { name: 'Healing Spring',   tier: 2, el: 'water', size: 1, cost: 80,  grow: 1.5,  syn: 'hospital', short: 'spring',
-               text: 'In battle, every unit mends 1% of its health a second (up to 6% from all springs).' },
-    drum:    { name: 'Rhythm Drum',      tier: 2, el: 'water', size: 1, cost: 70,  grow: 1.35, syn: 'cadence', short: 'drum',
+    spring:  { name: 'Healing Spring',   tier: 2, el: 'water', cells: [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]], focus: 2, cost: 80, grow: 1.5, syn: 'hospital', short: 'spring',
+               text: 'A cross, 3 × 3. In battle, every unit mends 1% of its health a second (up to 6% from all springs).' },
+    drum:    { name: 'Rhythm Drum',      tier: 2, el: 'water', w: 1, h: 1, cost: 70,  grow: 1.35, syn: 'cadence', short: 'drum',
                text: 'Water’s momentum can climb 0.2 higher, and drains 12% slower.' },
-    totem:   { name: 'Resonance Totem',  tier: 2, el: 'earth', size: 1, cost: 8,   grow: 1.1,  bulk: true, syn: 'chorus', short: 'totem',
-               text: 'Earth makes 2% more on layer 1. Cheap, and made to be bought in bulk.' },
-    foundry: { name: 'Great Foundry',    tier: 2, el: 'fire',  size: 2, cost: 400, grow: 1.6,  syn: 'bellows', short: 'foundry',
+    totem:   { name: 'Resonance Totem',  tier: 2, el: 'earth', cells: [[0, 0], [1, 0], [2, 0], [1, 1]], focus: 1, ends: [0, 2, 3], cost: 60, grow: 1.35, syn: 'resonance', short: 'totem', turn: true,
+               text: 'A T. Earth makes 4% more on layer 1. Its three ends amplify the neutral buildings attached to them: two or more, and each is multiplied by how many there are.' },
+    foundry: { name: 'Great Foundry',    tier: 2, el: 'fire',  w: 2, h: 2, cost: 400, grow: 1.6,  syn: 'bellows', short: 'foundry',
                text: 'A big hall: fire makes 45% more on layer 1.' },
-    banner:  { name: 'War Banner',       tier: 2, el: 'fire',  size: 1, cost: 80,  grow: 1.5,  syn: 'forged', short: 'banner',
-               text: 'Every unit deals 8% more damage and has 4% more health.' }
+    banner:  { name: 'War Banner',       tier: 2, el: 'fire',  w: 1, h: 1, cost: 80,  grow: 1.5,  syn: 'forged', short: 'banner',
+               text: 'Every unit deals 8% more damage and has 4% more health.' },
+    // tier 3: only made by merging (RECIPES). Their tiles are the tiles of the buildings that merged.
+    hyper:   { name: 'Hyper-Nexus',      tier: 3, w: 4, h: 4, merged: true, short: 'hyper-nexus',
+               text: 'Four nexuses become one. Makes 3.6 times what one nexus makes, and its element makes 20% more on layer 1.' },
+    mega:    { name: 'Mega Amplifier',   tier: 3, w: 2, h: 2, merged: true, turn: true, short: 'mega amp',
+               text: 'Faces one way. The buildings in front of it (up to two) work 1.6 times as well.' },
+    well:    { name: 'Wellspring',       tier: 3, merged: true, short: 'wellspring',
+               text: 'Two springs become one. In battle every unit mends 3% of its health a second, on top of the springs. Water makes 25% more on layer 1.' },
+    war:     { name: 'War Citadel',      tier: 3, merged: true, short: 'citadel',
+               text: 'A foundry and two banners become one. Fire makes twice as much on layer 1. Every unit deals 25% more damage and has 15% more health.' },
+    aether:  { name: 'Aether Array',     tier: 3, merged: true, short: 'aether',
+               text: 'Four pylons become one. Air makes 60% more on layer 1.' },
+    rhythm:  { name: 'Rhythm Hall',      tier: 3, merged: true, short: 'rhythm hall',
+               text: 'Four drums become one. Counts as six drums: water’s momentum climbs higher and drains slower.' },
+    gtotem:  { name: 'Great Totem',      tier: 3, merged: true, short: 'great totem',
+               text: 'Two totems become one. Earth makes 30% more on layer 1.' },
+    slab:    { name: 'Attunement Slab',  tier: 3, el: 'neutral', merged: true, syn: 'attune2', short: 'slab',
+               text: 'Four stones become one neutral slab. Each elemental building it touches: that building’s element makes 9% more on layer 1.' },
+    prism:   { name: 'Prism Nexus',      tier: 3, el: 'neutral', merged: true, short: 'prism',
+               text: 'Four nexuses, one of each element, become one. Makes essence, and every element makes 15% more on layer 1.' }
   };
+  Object.keys(TYPES).forEach(k => { const t = TYPES[k]; if (!t.cells && t.w) t.cells = rect(t.w, t.h); });
+  TYPES.frame.cells = TYPES.frame.cells.filter(([x, y]) => !(x > 0 && x < 3 && y > 0 && y < 3));
+  // the merging formations. parts: [type, element, x, y, turn] (x, y: the top left of the part's tiles, turn: the way it faces).
+  // An element is a name, '*' (the same element in every part that has it), or '!' (a different element in each such part).
+  // result: the tier 3 building; el: its element ('*' = the parts' element). cost: echoes for the blueprint (blueprints.js).
+  const RECIPES = [
+    { id: 'hyper',  result: 'hyper',  el: '*',       cost: 40, parts: [['nexus', '*', 0, 0, 0], ['nexus', '*', 2, 0, 0], ['nexus', '*', 0, 2, 0], ['nexus', '*', 2, 2, 0]],
+      note: 'Four nexuses of one element, in a 4 × 4 square.' },
+    { id: 'prism',  result: 'prism',  el: 'neutral', cost: 60, parts: [['nexus', '!', 0, 0, 0], ['nexus', '!', 2, 0, 0], ['nexus', '!', 0, 2, 0], ['nexus', '!', 2, 2, 0]],
+      note: 'Four nexuses, one of each element, in a 4 × 4 square.' },
+    { id: 'mega',   result: 'mega',   el: '*',       cost: 15, parts: [['amp', '*', 0, 0, 0], ['amp', '*', 1, 0, 0]],
+      note: 'Two amplifiers side by side, facing the same way.' },
+    { id: 'well',   result: 'well',   el: 'water',   cost: 30, parts: [['spring', '*', 0, 0, 0], ['spring', '*', 2, 1, 0]],
+      note: 'Two healing springs fitted into each other: the second’s left arm touches the first’s right arm, one row lower.' },
+    { id: 'war',    result: 'war',    el: 'fire',    cost: 35, parts: [['banner', '*', 0, 0, 0], ['banner', '*', 1, 0, 0], ['foundry', '*', 0, 1, 0]],
+      note: 'Two war banners side by side on top of a great foundry.' },
+    { id: 'aether', result: 'aether', el: 'air',     cost: 25, parts: [['pylon', '*', 0, 0, 0], ['pylon', '*', 1, 0, 0], ['pylon', '*', 0, 1, 0], ['pylon', '*', 1, 1, 0]],
+      note: 'Four conduit pylons in a 2 × 2 square.' },
+    { id: 'rhythm', result: 'rhythm', el: 'water',   cost: 25, parts: [['drum', '*', 0, 0, 0], ['drum', '*', 1, 0, 0], ['drum', '*', 2, 0, 0], ['drum', '*', 3, 0, 0]],
+      note: 'Four rhythm drums in a row.' },
+    { id: 'gtotem', result: 'gtotem', el: 'earth',   cost: 30, parts: [['totem', '*', 0, 0, 0], ['totem', '*', 2, 0, 2]],
+      note: 'Two totems locked together: one right way up, one upside down, the second shifted two to the right.' },
+    { id: 'slab',   result: 'slab',   el: 'neutral', cost: 20, parts: [['stone', '*', 0, 0, 0], ['stone', '*', 1, 0, 0], ['stone', '*', 0, 1, 0], ['stone', '*', 1, 1, 0]],
+      note: 'Four attunement stones in a 2 × 2 square.' }
+  ];
+  const bpHas = id => FE.has('bp-' + id);
+  const FRAME_MULT = 1.5;                                         // what a sealed vault ring does to everything inside it
+
   // each building's own synergy: it works when the building touches (shares an edge with) the right partner
   const SYN = {
     confluence: { name: 'Confluence',     text: 'Touching the nexus of another element: both nexuses make 25% more essence, and both elements make 10% more on layer 1.' },
     attune:     { name: 'Attunement',     text: 'Each elemental building it touches: that building’s element makes 3% more on layer 1.' },
+    attune2:    { name: 'Deep Attunement', text: 'Each elemental building it touches: that building’s element makes 9% more on layer 1.' },
     relay:      { name: 'Relay',          text: 'Touching the nexus of another element: that element also makes 8% more on layer 1.' },
     focus:      { name: 'Focus',          text: 'An amplifier in front of another passes its boost on: a chain boosts the building at its tip once for each amplifier in it.' },
     hospital:   { name: 'Field Hospital', text: 'Each War Banner it touches: every unit has 4% more health.' },
     cadence:    { name: 'Cadence',        text: 'Touching the nexus of another element: that element’s momentum gets the drum’s boost too.' },
-    chorus:     { name: 'Chorus',         text: 'Each other Resonance Totem it touches: earth makes 1% more on layer 1.' },
+    resonance:  { name: 'Resonance',      text: 'Two or more neutral buildings attached to its ends: each is multiplied by the number of them (two: ×2, three: ×3).' },
     bellows:    { name: 'Bellows',        text: 'Each Conduit Pylon it touches: fire makes 15% more on layer 1.' },
-    forged:     { name: 'Forged Arms',    text: 'Each Great Foundry it touches: every unit deals 4% more damage.' }
+    forged:     { name: 'Forged Arms',    text: 'Each Great Foundry it touches: every unit deals 4% more damage.' },
+    vault:      { name: 'Vault',          text: 'Sealed with its 2 × 2 hole completely filled: the buildings inside become one neutral building and work 1.5 times as well.' }
   };
   // which synergy a building `a` gets from a building `b` that touches it (or null)
   function rule(a, b) {
     const t = a.type, u = b.type, other = b.el !== a.el;
     if (t === 'nexus' && u === 'nexus') return 'confluence';
     if (t === 'stone' && b.el !== 'neutral') return 'attune';
+    if (t === 'slab' && b.el !== 'neutral') return 'attune2';
     if (t === 'pylon' && u === 'nexus' && other) return 'relay';
     if (t === 'drum' && u === 'nexus' && other) return 'cadence';
     if (t === 'spring' && u === 'banner') return 'hospital';
-    if (t === 'totem' && u === 'totem') return 'chorus';
     if (t === 'foundry' && u === 'pylon') return 'bellows';
     if (t === 'banner' && u === 'foundry') return 'forged';
     return null;
   }
-  const CONF_ESS = .25, CONF_PROD = .1, ATTUNE = .03, CHORUS = .01, BELLOWS = .15, HOSPITAL = .04, FORGED = .04;
-  const PYLON_STEP = .08, FOUNDRY_STEP = .45, TOTEM_STEP = .02, DRUM_CAP = .2, DRUM_SLOW = .12;
+  const CONF_ESS = .25, CONF_PROD = .1, ATTUNE = .03, ATTUNE2 = .09, BELLOWS = .15, HOSPITAL = .04, FORGED = .04;
+  const PYLON_STEP = .08, DRUM_CAP = .2, DRUM_SLOW = .12;
   const AMP_STEP = () => FE.has('bamp') ? 1.3 : 1.2;                       // what one amplifier multiplies by (a skill raises it)
-  // the shop: every frame, in order. A nexus is one frame per element.
-  const SHOP = [{ id: 'stone', type: 'stone' }]
+  const MEGA_STEP = () => AMP_STEP() + .4;
+  // what each building adds to its element's production on layer 1 (added together, then multiplied by the synergies)
+  const PROD = { totem: .04, pylon: PYLON_STEP, foundry: .45, hyper: .2, well: .25, war: 1, aether: .6, gtotem: .3 };
+  const HYPER_ESS = 3.6, PRISM_ESS = 3, PRISM_PROD = .15, WELL_REGEN = .03, RHYTHM_DRUMS = 6;
+  const NEXUS_DIM = .55;                                                    // each nexus of an element makes this much of the one before it
+  // the shop: every frame, in order. A nexus is one frame per element; each merged building is one frame.
+  const SHOP = [{ id: 'stone', type: 'stone' }, { id: 'frame', type: 'frame' }]
     .concat(IDS.map(k => ({ id: 'nexus-' + k, type: 'nexus', el: k })))
     .concat(['pylon', 'amp', 'spring', 'drum', 'totem', 'foundry', 'banner'].map(t => ({ id: t, type: t })))
-    .map(s => Object.assign(s, { el: s.el || TYPES[s.type].el, tier: TYPES[s.type].tier }));
-  const TIERS = [{ n: 1, name: 'Tier 1', sub: 'neutral' }, { n: 2, name: 'Tier 2', sub: 'elemental' }];
-  // a building's footprint: its width and height in tiles, turned when it faces east or west
-  const tw = t => t.w || t.size, th = t => t.h || t.size;
-  const dims = b => { const t = TYPES[b.type]; return (b.r | 0) % 2 ? { w: th(t), h: tw(t) } : { w: tw(t), h: th(t) }; };
-  const NEXUS_COST = [0, 120, 700, 4000];               // by how many nexuses you own already (the first one is free)
+    .concat(RECIPES.map(r => ({ id: 'r-' + r.id, type: r.result, recipe: r })))
+    .map(s => Object.assign(s, { el: s.el || (s.recipe ? (s.recipe.el === '*' ? 'neutral' : s.recipe.el) : TYPES[s.type].el), tier: TYPES[s.type].tier }));
+  const TIERS = [{ n: 1, name: 'Tier 1', sub: 'neutral' }, { n: 2, name: 'Tier 2', sub: 'elemental' }, { n: 3, name: 'Tier 3', sub: 'merged' }];
+  // the tiles a merged building would take, as the shop and the inventory draw it (the real tiles are fixed when it merges)
+  const previewCells = {};
+  RECIPES.forEach(r => {
+    const all = []; r.parts.forEach(p => TYPES[p[0]].cells.forEach(([x, y]) => all.push([x + p[2], y + p[3]])));
+    if (!TYPES[r.result].cells) TYPES[r.result].cells = null;
+    previewCells[r.result] = norm(all);
+  });
+  const NEXUS_COST = [0, 120, 700, 4000];               // the first nexus of an element, by how many elements you own already (the first one is free)
+  const NEXUS_MORE = { cost: 70, grow: 1.5 };           // another nexus of an element you already own: cheap, and it costs more each time
   const NEXUS_UP = [0, 600, 2500, 9000];               // upgrade to level 2, 3, 4
   const NEXUS_MAX = 4, ESS_RATE = .4;
   const GRID0 = { cols: 9, rows: 7 }, EXPAND = { cost: 40, grow: 2.2, add: 2, max: 25 };
 
   // ---------------------------------------------------------------- state
-  // list: every building owned: { id, type, el, x, y, r, on } (on = placed on the map at x, y; otherwise in the inventory)
-  // fold: the shop tiers that are collapsed
-  const blank = () => ({ essence: 0, made: 0, cols: GRID0.cols, rows: GRID0.rows, expands: 0, nexus: Object.fromEntries(IDS.map(k => [k, 0])), list: [], nextId: 1, given: false, bought: {}, fold: {} });
+  // list: every building owned: { id, type, el, x, y, r, on, cells, sealed, inner } (on = placed on the map at x, y; otherwise in the
+  // inventory; cells = the fixed tiles of a merged building; sealed + inner = a vault ring with buildings sealed inside)
+  // nx: how many nexuses of each element were bought. fold: the shop tiers that are collapsed
+  const blank = () => ({ essence: 0, made: 0, cols: GRID0.cols, rows: GRID0.rows, expands: 0, nexus: Object.fromEntries(IDS.map(k => [k, 0])), nx: Object.fromEntries(IDS.map(k => [k, 0])), list: [], nextId: 1, given: false, bought: {}, fold: {} });
   const oldFresh = FE.freshState;
   FE.freshState = () => Object.assign(oldFresh(), { bld: blank() });
   if (!FE.state.bld) FE.state.bld = blank();
@@ -111,78 +188,196 @@ FE.module(function (FE) {
   const placed = () => B().list.filter(b => b.on);
   const priceOf = type => Math.ceil(TYPES[type].cost * Math.pow(TYPES[type].grow, B().bought[type] || 0) * (FE.has('bcheap') ? .85 : 1));
   const nexusCount = () => IDS.filter(k => B().nexus[k] > 0).length;
+  const moreCost = el => Math.ceil(NEXUS_MORE.cost * Math.pow(NEXUS_MORE.grow, Math.max(0, (B().nx[el] || 1) - 1)) * (FE.has('bcheap') ? .85 : 1));
   const open = () => !!(FE.state.layer2 || IDS.some(k => { const st = (FOR.state().stats || {})[k]; return st && st.grows > 0; }));   // a vessel has grown once
   const elOpen = el => el === 'neutral' || FE.elementOpen(el) || !!B().nexus[el];
   const lvAmp = el => el === 'neutral' ? 1 : 1 + .5 * Math.max(0, (B().nexus[el] || 1) - 1);   // a nexus upgrade strengthens its element's synergies
-  const label = b => b.type === 'nexus' ? `${cap1(b.el)} Nexus` : TYPES[b.type].name;
+  const label = b => b.type === 'nexus' ? `${cap1(b.el)} Nexus` : b.type === 'hyper' ? `${cap1(b.el)} Hyper-Nexus` : TYPES[b.type].name;
+
+  // a building's tiles, relative to its top left (turned when it is turned)
+  const relCache = {};
+  function rel(b) {
+    if (b.cells) return b.cells;
+    const t = TYPES[b.type];
+    if (b.type === 'frame' && b.sealed) return relCache.sealedFrame || (relCache.sealedFrame = rect(4, 4));
+    const base = t.cells || previewCells[b.type], r = t.turn ? (b.r | 0) % 4 : 0, key = b.type + r;
+    return relCache[key] || (relCache[key] = rot(base, r));
+  }
+  const dims = b => { const c = rel(b); return { w: Math.max(...c.map(q => q[0])) + 1, h: Math.max(...c.map(q => q[1])) + 1 }; };
+  const cellsOf = (b, x, y) => { x = x == null ? b.x : x; y = y == null ? b.y : y; return rel(b).map(([dx, dy]) => [x + dx, y + dy]); };
+  const fixedShape = b => !!b.cells || !!TYPES[b.type].merged && !TYPES[b.type].cells;
 
   // ---------------------------------------------------------------- what the map adds up to (worked out again whenever it changes)
-  // two buildings touch when they share an edge: side by side, and overlapping along that edge by at least one tile
-  const touch = (a, b) => {
-    const da = dims(a), db = dims(b);
-    const ox = Math.min(a.x + da.w, b.x + db.w) - Math.max(a.x, b.x), oy = Math.min(a.y + da.h, b.y + db.h) - Math.max(a.y, b.y);
-    return (ox === 0 && oy > 0) || (oy === 0 && ox > 0);
-  };
+  // the tiles a building touches things with (a sealed vault ring: its ring only, the hole is where its buildings are)
+  const RING = rect(4, 4).filter(([x, y]) => !(x > 0 && x < 3 && y > 0 && y < 3));
+  const adjCells = b => b.type === 'frame' && b.sealed ? RING.map(([x, y]) => [b.x + x, b.y + y]) : cellsOf(b);
+  // who touches whom: a map from each building to the set of buildings sharing an edge with it
+  function adjacency(P) {
+    const occ = new Map(), adj = new Map(P.map(b => [b, new Set()]));
+    P.forEach(b => adjCells(b).forEach(([x, y]) => occ.set(x + ',' + y, b)));
+    P.forEach(b => adjCells(b).forEach(([x, y]) => DIRS.forEach(([dx, dy]) => { const o = occ.get((x + dx) + ',' + (y + dy)); if (o && o !== b) adj.get(b).add(o); })));
+    return { occ, adj };
+  }
   // every synergy link between these buildings: { a (whose synergy it is), b (its partner), syn }
   function linksOf(P) {
-    const out = [];
-    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
-      const a = P[i], b = P[j]; if (!touch(a, b)) continue;
+    const out = [], { adj } = adjacency(P);
+    for (const a of P) for (const b of adj.get(a)) {
+      if (P.indexOf(b) < P.indexOf(a)) continue;
       const s1 = rule(a, b), s2 = rule(b, a);
       if (s1) out.push({ a, b, syn: s1 });
       if (s2) out.push({ a: b, b: a, syn: s2 });
     }
     return out;
   }
-  let dirty = true, eff = null;
-  function compute() {
-    const P = placed(), n = {}, ampLinks = [], step = AMP_STEP();
-    const tileAt = (x, y) => P.find(b => { const d = dims(b); return x >= b.x && x < b.x + d.w && y >= b.y && y < b.y + d.h; });
-    const front = b => { const d = dims(b), r = (b.r | 0) % 4; return r === 0 ? [b.x, b.y - 1] : r === 1 ? [b.x + d.w, b.y] : r === 2 ? [b.x, b.y + d.h] : [b.x - 1, b.y]; };
-    for (const a of P) if (a.type === 'amp') {                                   // follow the chain of amplifiers to the building at its tip
-      let t = tileAt(...front(a)); const first = t, seen = new Set([a]);
-      while (t && t.type === 'amp' && !seen.has(t)) { seen.add(t); t = tileAt(...front(t)); }
-      if (first) ampLinks.push({ a, t: first });
-      if (t && t.type !== 'amp') n[t.id] = (n[t.id] || 0) + 1;
+  // the formations on the map that match a blueprint you own: [{ recipe, parts, el, cells, key }]
+  const variants = {};
+  function variantsOf(rc) {
+    if (variants[rc.id]) return variants[rc.id];
+    const out = [], seen = new Set();
+    for (let k = 0; k < 4; k++) {
+      const parts = rc.parts.map(([type, spec, x, y, r]) => {
+        const T = TYPES[type], tc = turnCells(rot(T.cells, T.turn ? r : 0).map(([a, b]) => [a + x, b + y]), k);
+        return { type, spec, tc, r: T.turn ? ((r | 0) + k) % 4 : 0 };
+      });
+      const mx = Math.min(...parts.flatMap(p => p.tc.map(q => q[0]))), my = Math.min(...parts.flatMap(p => p.tc.map(q => q[1])));
+      parts.forEach(p => { p.x = Math.min(...p.tc.map(q => q[0])) - mx; p.y = Math.min(...p.tc.map(q => q[1])) - my; p.qx = p.tc[0][0] - mx; p.qy = p.tc[0][1] - my; });
+      const sig = parts.map(p => `${p.type}${p.x},${p.y},${p.r}`).sort().join('|');
+      if (!seen.has(sig)) { seen.add(sig); out.push(parts); }
     }
-    const bo = b => Math.pow(step, n[b.id] || 0);                                // how much the amplifiers in front of a building multiply it
+    return (variants[rc.id] = out);
+  }
+  function findMerges(P, occ) {
+    const out = [], keys = new Set();
+    for (const rc of RECIPES) {
+      if (!bpHas(rc.id)) continue;
+      for (const parts of variantsOf(rc)) for (const b0 of P) {
+        if (b0.type !== parts[0].type) continue;
+        const ox = b0.x - parts[0].x, oy = b0.y - parts[0].y, got = [];
+        let ok = true, same = null; const diff = [];
+        for (const p of parts) {
+          const b = occ.get((p.qx + ox) + ',' + (p.qy + oy));   // a tile of the part (its top left corner need not be one)
+          if (!b || b.virtual || b.type !== p.type || b.x !== p.x + ox || b.y !== p.y + oy || (TYPES[p.type].turn && (b.r | 0) % 4 !== p.r) || got.indexOf(b) >= 0) { ok = false; break; }
+          if (p.spec === '*') { if (same && same !== b.el) { ok = false; break; } same = b.el; }
+          else if (p.spec === '!') { if (diff.indexOf(b.el) >= 0) { ok = false; break; } diff.push(b.el); }
+          else if (p.spec !== b.el) { ok = false; break; }
+          got.push(b);
+        }
+        if (!ok) continue;
+        const key = rc.id + ':' + got.map(b => b.id).sort().join(',');
+        if (keys.has(key)) continue; keys.add(key);
+        out.push({ recipe: rc, parts: got, el: rc.el === '*' ? same : rc.el, r: parts[0].r, cells: got.flatMap(b => cellsOf(b)), key });
+      }
+    }
+    return out;
+  }
+  let dirty = true, eff = null, occMap = new Map();
+  function compute() {
+    const P = placed(), step = AMP_STEP(), mstep = MEGA_STEP();
+    // sealed vault rings hold buildings: they come back as virtual buildings standing where they were sealed
+    const virt = [];
+    for (const f of P) if (f.type === 'frame' && f.sealed) (f.inner || []).forEach((q, i) => virt.push(Object.assign({}, q, { id: f.id + '.' + i, x: f.x + q.ix, y: f.y + q.iy, on: true, virtual: true, host: f })));
+    const ALL = P.concat(virt), idx = new Map(ALL.map((b, i) => [b, i])), { occ, adj } = adjacency(ALL);
+    const occR = new Map(); P.forEach(b => cellsOf(b).forEach(([x, y]) => occR.set(x + ',' + y, b)));
+    occMap = occR;
+    const tileAt = (x, y) => occ.get(x + ',' + y);
+    const ampLike = b => b.type === 'amp' || b.type === 'mega';
+    const factor = b => b.type === 'mega' ? mstep : step;
+    const fronts = b => {                                                        // what stands in front of the leading edge
+      const c = cellsOf(b), d = DIRS[(b.r | 0) % 4], own = new Set(c.map(q => q[0] + ',' + q[1])), out = [];
+      c.forEach(([x, y]) => { if (!own.has((x + d[0]) + ',' + (y + d[1]))) { const o = tileAt(x + d[0], y + d[1]); if (o && out.indexOf(o) < 0) out.push(o); } });
+      return out;
+    };
+    // amplifiers: follow each one forward to the building at its tip; the tip works better once for each amplifier in the chain
+    const amp = {}, ampN = {}, ampLinks = [];
+    for (const a of ALL) if (ampLike(a)) {
+      const first = fronts(a), tips = new Set();
+      first.forEach(t0 => { let t = t0; const seen = new Set([a]); while (t && ampLike(t) && !seen.has(t)) { seen.add(t); t = fronts(t)[0]; } if (t && !ampLike(t)) tips.add(t); });
+      first.forEach(t => ampLinks.push({ a, t }));
+      tips.forEach(t => { amp[t.id] = (amp[t.id] || 1) * factor(a); ampN[t.id] = (ampN[t.id] || 0) + 1; });
+    }
+    // the resonance totem: the neutral buildings attached to its ends are multiplied by how many there are (two or more)
+    const tot = {}, totN = {}; let resonant = 0;
+    for (const t of ALL) if (t.type === 'totem') {
+      const c = cellsOf(t), att = new Set();
+      TYPES.totem.ends.forEach(i => DIRS.forEach(([dx, dy]) => { const o = tileAt(c[i][0] + dx, c[i][1] + dy); if (o && o !== t && o.el === 'neutral') att.add(o); }));
+      if (att.size >= 2) { resonant++; att.forEach(o => { tot[o.id] = (tot[o.id] || 1) * att.size; totN[o.id] = att.size; }); }
+    }
+    // vault rings that are not sealed yet: the hole must be completely filled with whole buildings
+    const frames = {};
+    for (const f of P) if (f.type === 'frame') {
+      if (f.sealed) { frames[f.id] = { sealed: true }; continue; }
+      const set = new Set(TYPES.frame.hole.map(([dx, dy]) => (f.x + dx) + ',' + (f.y + dy))), inner = new Set();
+      let ok = true;
+      for (const h of set) { const b = occR.get(h); if (!b || b === f || b.type === 'frame') { ok = false; break; } inner.add(b); }
+      if (ok) for (const b of inner) if (!cellsOf(b).every(([x, y]) => set.has(x + ',' + y))) ok = false;
+      frames[f.id] = { ready: ok, inner: ok ? [...inner] : [] };
+    }
+    const bo = b => b.virtual ? bo(b.host) * FRAME_MULT * (amp[b.id] || 1) * (tot[b.id] || 1) : (amp[b.id] || 1) * (tot[b.id] || 1);
     const zero = () => Object.fromEntries(IDS.map(k => [k, 0]));
-    const prod = zero(), stone = zero(), drum = zero(), ess = {}, x = { hp: 0, atk: 0 }, syn = {};
-    const links = linksOf(P);
+    const add = zero(), prod = zero(), stone = zero(), drum = zero(), ess = {}, x = { hp: 0, atk: 0 }, syn = {}, regen = { v: 0 }, links = [];
+    for (const a of ALL) for (const b of adj.get(a)) {
+      if (idx.get(b) < idx.get(a)) continue;
+      const s1 = rule(a, b), s2 = rule(b, a);
+      if (s1) links.push({ a, b, syn: s1 });
+      if (s2) links.push({ a: b, b: a, syn: s2 });
+    }
     for (const l of links) {                                                     // l.a's synergy, from l.b; amplified like l.a, and by l.a's nexus level
       const a = l.a, b = l.b, w = bo(a), k = lvAmp(a.el);
       syn[l.syn] = (syn[l.syn] || 0) + 1;
       if (l.syn === 'confluence') { ess[a.id] = (ess[a.id] || 0) + CONF_ESS * k; prod[a.el] += CONF_PROD * k; }
       else if (l.syn === 'attune') stone[b.el] += ATTUNE * w * lvAmp(b.el);
+      else if (l.syn === 'attune2') stone[b.el] += ATTUNE2 * w * lvAmp(b.el);
       else if (l.syn === 'relay') prod[b.el] += PYLON_STEP * w * k;
       else if (l.syn === 'cadence') drum[b.el] += w * k;
       else if (l.syn === 'hospital') x.hp += HOSPITAL * w * k;
-      else if (l.syn === 'chorus') prod[a.el] += CHORUS * w * k;
       else if (l.syn === 'bellows') prod[a.el] += BELLOWS * w * k;
       else if (l.syn === 'forged') x.atk += FORGED * w * k;
     }
     if (ampLinks.length) syn.focus = ampLinks.length;
-    const of = (type, el) => P.filter(b => b.type === type && (!el || b.el === el));
+    if (resonant) syn.resonance = resonant;
+    const sealedN = P.filter(b => b.type === 'frame' && b.sealed).length; if (sealedN) syn.vault = sealedN;
+    for (const b of ALL) {                                                       // what each building adds
+      const w = bo(b), k = b.el === 'neutral' ? 1 : lvAmp(b.el);
+      if (PROD[b.type]) add[b.el] += PROD[b.type] * w * k;
+      if (b.type === 'prism') IDS.forEach(e => { add[e] += PRISM_PROD * w; });
+      if (b.type === 'drum') drum[b.el] += w; else if (b.type === 'rhythm') drum[b.el] += RHYTHM_DRUMS * w;
+      if (b.type === 'banner') { x.hp += .04 * w; x.atk += .08 * w; }
+      if (b.type === 'war') { x.hp += .15 * w; x.atk += .25 * w; }
+      if (b.type === 'well') regen.v += WELL_REGEN * w;
+    }
+    // essence: every nexus of an element makes NEXUS_DIM times what the one before it makes; a hyper-nexus and a prism nexus stand apart
+    const rate = {}, rank = {}, groups = {};
+    for (const b of ALL) if (b.type === 'nexus') (groups[b.el] = groups[b.el] || []).push(b);
+    Object.keys(groups).forEach(el => groups[el].forEach((b, i) => { rank[b.id] = i; }));
+    const avgTier = IDS.reduce((s, k) => s + FOR.state().els[k].tier, 0) / IDS.length;
+    for (const b of ALL) {
+      const lv = B().nexus[b.el] || 1;
+      if (b.type === 'nexus') rate[b.id] = ESS_RATE * lv * (1 + .25 * FOR.state().els[b.el].tier) * bo(b) * (1 + (ess[b.id] || 0)) * Math.pow(NEXUS_DIM, rank[b.id]);
+      else if (b.type === 'hyper') rate[b.id] = ESS_RATE * lv * HYPER_ESS * (1 + .25 * FOR.state().els[b.el].tier) * bo(b);
+      else if (b.type === 'prism') rate[b.id] = ESS_RATE * PRISM_ESS * (1 + .25 * avgTier) * bo(b);
+    }
+    const of = (type, el) => ALL.filter(b => b.type === type && (!el || b.el === el));
     const count = (type, el) => of(type, el).length;
     const sum = (type, el) => of(type, el).reduce((t, b) => t + bo(b), 0);        // the same, with each building counted at its boosted worth
-    eff = { links, ampLinks, prod, stone, drum, ess, x, syn, count, sum, boost: bo, boosts: n, step };
+    eff = { links, ampLinks, add, prod, stone, drum, ess, x, syn, count, sum, boost: bo, amp: ampN, tot: totN, rate, rank, frames, merges: findMerges(P, occR), regen: regen.v, virt, step, bpSig: bpSigNow() };
     dirty = false;
   }
-  const E = () => { if (dirty || !eff || eff.step !== AMP_STEP()) compute(); return eff; };
+  function bpSigNow() { return RECIPES.map(r => bpHas(r.id) ? 1 : 0).join(''); }
+  const E = () => { if (dirty || !eff || eff.step !== AMP_STEP() || eff.bpSig !== bpSigNow()) compute(); return eff; };
   const changed = () => { dirty = true; FE.save(); };
-
-  FE.bldMult = k => { const e = E(); return (1 + TOTEM_STEP * e.sum('totem', k) + PYLON_STEP * e.sum('pylon', k) + FOUNDRY_STEP * e.sum('foundry', k)) * (1 + e.prod[k]) * (1 + e.stone[k]); };
-  FE.bldMom = k => { const e = E(), d = e.sum('drum', k) + e.drum[k]; return { cap: DRUM_CAP * d, slow: 1 / (1 + DRUM_SLOW * d) }; };       // read by forest.js
-  FE.combatRegen = () => { const e = E(), n = e.count('spring'); return n ? Math.min(.06, .01 * n) * e.sum('spring') / n : 0; };
+  
+  FE.bldMult = k => { const e = E(); return (1 + e.add[k]) * (1 + e.prod[k]) * (1 + e.stone[k]); };
+  FE.bldMom = k => { const e = E(), d = e.sum('drum', k) - 0 + 0 * e.drum[k] + (e.drum[k] - e.sum('drum', k) > 0 ? e.drum[k] - e.sum('drum', k) : 0); return { cap: DRUM_CAP * d, slow: 1 / (1 + DRUM_SLOW * d) }; };       // read by forest.js
+  FE.combatRegen = () => { const e = E(), n = e.count('spring'); return (n ? Math.min(.06, .01 * n) * e.sum('spring') / n : 0) + e.regen; };
   const oldStats = FE.unitStats;
   // the exact multipliers (state.js uses them for golems and the primordial: rounded speck stats would skew them)
-  FE.unitMult = () => { const e = E(), ban = e.sum('banner'); return { hp: 1 + .04 * ban + e.x.hp, atk: 1 + .08 * ban + e.x.atk }; };
+  FE.unitMult = () => { const e = E(); return { hp: 1 + e.x.hp, atk: 1 + e.x.atk }; };
   FE.unitStats = id => {
     const st = oldStats(id), m = FE.unitMult(), r = v => Math.round(v * 10) / 10;
     return { hp: r(st.hp * m.hp), atk: r(st.atk * m.atk) };
   };
-  const nexusRate = b => { const lv = B().nexus[b.el] || 1, t = FOR.state().els[b.el].tier, e = E(); return ESS_RATE * lv * (1 + .25 * t) * e.boost(b) * (1 + (e.ess[b.id] || 0)); };
-  const essRate = () => placed().reduce((r, b) => r + (b.type === 'nexus' ? nexusRate(b) : 0), 0) * (FE.has('bess') ? 1.5 : 1);
+  const nexusRate = b => E().rate[b.id] || 0;
+  const essRate = () => { const e = E(); return placed().concat(e.virt).reduce((r, b) => r + (e.rate[b.id] || 0), 0) * (FE.has('bess') ? 1.5 : 1); };
 
   // ---------------------------------------------------------------- page and styles
   const css = document.createElement('style');
@@ -238,6 +433,7 @@ FE.module(function (FE) {
 .bm-ghost{position:fixed;z-index:80;width:52px;height:52px;margin:-26px 0 0 -26px;pointer-events:none;opacity:.85;filter:drop-shadow(0 0 8px #fff)}
 .bm-pop{position:absolute;z-index:10;width:260px;padding:10px 12px;border:1px solid rgba(190,205,255,.5);border-radius:10px;background:rgba(5,8,26,.97);box-shadow:0 0 30px -8px rgba(150,175,255,.8);line-height:1.4;font-size:.9em}
 .bm-pop h5{margin:0 0 4px;font-weight:normal;font-size:1.15em}.bm-pop p{margin:4px 0;color:#aab4d8}.bm-pop .good{color:#9fe8c0}.bm-pop .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bm-merge{border-color:#ffd36b;box-shadow:0 0 30px -6px rgba(255,211,107,.7)}
 .side-nav{position:absolute;top:50%;z-index:6;transform:translateY(-50%);font:inherit;font-size:.875em;color:#cdd7f5;background:rgba(8,12,30,.55);border:1px solid rgba(190,205,255,.35);border-radius:8px;padding:8px 10px;cursor:pointer;letter-spacing:.04em;text-shadow:0 0 6px #000}
 .side-nav:hover{color:#fff;border-color:#aebcff;box-shadow:0 0 14px -4px #aebcff}.side-nav.left{left:8px}.side-nav.right{right:8px}
 #bm-back{top:auto;bottom:150px;transform:none;right:330px}
@@ -248,7 +444,7 @@ FE.module(function (FE) {
   page.className = 'page'; page.id = 'pageB'; page.setAttribute('aria-label', 'buildings'); page.setAttribute('aria-hidden', 'true'); page.inert = true;
   page.innerHTML = `<canvas id="bm-cv" aria-label="the building map"></canvas>
     <header class="bm-top"><h2>The Building Map</h2><p id="bm-sub"></p></header>
-    <div class="bm-zoom"><button type="button" id="bm-zin" aria-label="zoom in">+</button><button type="button" id="bm-zout" aria-label="zoom out">&minus;</button><button type="button" id="bm-zfit" aria-label="show the whole map">&#9635;</button><button type="button" id="bm-rot" aria-label="turn the amplifiers in the inventory (or the one you are holding)" title="turn (R)">&#8635;</button></div>
+    <div class="bm-zoom"><button type="button" id="bm-zin" aria-label="zoom in">+</button><button type="button" id="bm-zout" aria-label="zoom out">&minus;</button><button type="button" id="bm-zfit" aria-label="show the whole map">&#9635;</button><button type="button" id="bm-rot" aria-label="turn the amplifiers and totems in the inventory (or the one you are holding)" title="turn (R)">&#8635;</button></div>
     <aside class="bm-side" id="bm-side">
       <div class="bm-head"><div class="bm-ess"><span id="bm-ess"></span><small id="bm-rate"></small></div><button type="button" class="sm" id="bm-bulk">buy ×1</button></div>
       <div class="bm-shop" id="bm-shop"></div>
@@ -256,6 +452,7 @@ FE.module(function (FE) {
     </aside>
     <div class="bm-inv" id="bm-inv"></div>
     <div class="bm-pop" id="bm-pop" hidden></div>
+    <div class="bm-pop bm-merge" id="bm-merge" hidden></div>
     <button class="side-nav right" id="bm-back" type="button">layer 1 &#9654;</button>`;
   $('pages').appendChild(page);
   const go = document.createElement('button');                                   // on layer 1 (the forest page), left, halfway down: the way to the buildings
@@ -295,7 +492,6 @@ FE.module(function (FE) {
     if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 1.5) FE.sideNav(dx > 0 ? -1 : 1);
   }, { passive: true });
 
-  // ---------------------------------------------------------------- drawing a building (also used for the shop and inventory icons)
   function drawIcon(c, type, el, s, t) {                  // centred on 0, 0; s = one tile in pixels
     const p = pal(el), col = p.glow, k = s / 56;
     c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
@@ -358,12 +554,70 @@ FE.module(function (FE) {
     c.fillStyle = rgba(p.core, .9); c.beginPath(); c.arc(0, s * .72, 3.2 * k, 0, TAU); c.fill();
     c.restore();
   }
+  // ---------------------------------------------------------------- drawing whole buildings (shaped, merged)
+  // the tiles (as pixel edges) around a set of cells: one outline for the whole shape
+  function outline(c, cells, s) {
+    const set = new Set(cells.map(q => q[0] + ',' + q[1])); c.beginPath();
+    cells.forEach(([x, y]) => {
+      if (!set.has(x + ',' + (y - 1))) { c.moveTo(x * s, y * s); c.lineTo((x + 1) * s, y * s); }
+      if (!set.has(x + ',' + (y + 1))) { c.moveTo(x * s, (y + 1) * s); c.lineTo((x + 1) * s, (y + 1) * s); }
+      if (!set.has((x - 1) + ',' + y)) { c.moveTo(x * s, y * s); c.lineTo(x * s, (y + 1) * s); }
+      if (!set.has((x + 1) + ',' + y)) { c.moveTo((x + 1) * s, y * s); c.lineTo((x + 1) * s, (y + 1) * s); }
+    });
+    c.stroke();
+  }
+  const PREVIEW_EL = ['fire', 'water', 'earth', 'air'];
+  // the parts of a recipe with their elements filled in (the shop and the inventory draw merged buildings from these)
+  function partsFor(rc, el) {
+    let n = 0;
+    return rc.parts.map(([type, spec, x, y, r]) => ({ type, el: spec === '*' ? el : spec === '!' ? PREVIEW_EL[n++ % 4] : spec, x, y, r }));
+  }
+  const BIG = { hyper: 1, prism: 1 };
+  // draws building b with the context at the top left of its tiles; s = one tile in pixels
+  function drawBuilding(c, b, s, t) {
+    const T = TYPES[b.type], cells = rel(b), d = dims(b), p = pal(b.el), ctr = ([x, y]) => [(x + .5) * s, (y + .5) * s];
+    c.fillStyle = rgba(p.glow, T.merged ? .13 : .08); cells.forEach(([x, y]) => c.fillRect(x * s + 2, y * s + 2, s - 4, s - 4));
+    if (T.merged) {
+      c.save(); c.strokeStyle = rgba('#ffd36b', .85); c.lineWidth = Math.max(1.5, s / 20); c.lineJoin = 'round'; outline(c, cells, s); c.restore();
+      if (BIG[b.type]) {
+        c.save(); c.translate(d.w * s / 2, d.h * s / 2);
+        if (b.type === 'prism') { PREVIEW_EL.forEach((e, i) => { c.save(); c.translate((i % 2 ? .5 : -.5) * d.w * s / 2, (i < 2 ? -.5 : .5) * d.h * s / 2); drawIcon(c, 'nexus', e, s * .95, t + i); c.restore(); }); c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, s * .22, 0, TAU); c.fill(); }
+        else { drawIcon(c, 'nexus', b.el, s * Math.min(d.w, d.h) * .48, t); c.strokeStyle = rgba('#ffd36b', .7); c.lineWidth = Math.max(1.5, s / 18); c.setLineDash([s * .15, s * .2]); c.rotate(-t * .3); c.beginPath(); c.arc(0, 0, s * Math.min(d.w, d.h) * .46, 0, TAU); c.stroke(); }
+        c.restore();
+      } else {
+        (b.parts || []).forEach(q => { c.save(); c.translate(q.x * s, q.y * s); drawBuilding(c, { type: q.type, el: q.el, r: q.r, parts: null }, s, t); c.restore(); });
+        c.save(); c.strokeStyle = rgba('#ffd36b', .85); c.lineWidth = Math.max(1.5, s / 20); outline(c, cells, s); c.restore();
+      }
+      return;
+    }
+    if (b.type === 'amp') { c.save(); c.translate(d.w * s / 2, d.h * s / 2); c.rotate((b.r | 0) * Math.PI / 2); drawAmp(c, b.el, s, t); c.restore(); return; }
+    if (b.type === 'nexus' || b.type === 'foundry') { c.save(); c.translate(d.w * s / 2, d.h * s / 2); drawIcon(c, b.type, b.el, s * .95, t); c.restore(); return; }
+    if (b.type === 'spring') {                                               // a cross: the pool in the middle, a basin on each arm
+      cells.forEach((q, i) => { const [x, y] = ctr(q); c.save(); c.translate(x, y); if (i === T.focus) drawIcon(c, 'spring', b.el, s * 1.25, t); else { c.fillStyle = rgba(p.glow, .22); c.beginPath(); c.ellipse(0, 0, s * .3, s * .17, 0, 0, TAU); c.fill(); c.strokeStyle = rgba(p.glow, .6); c.lineWidth = Math.max(1, s / 28); c.stroke(); } c.restore(); });
+      return;
+    }
+    if (b.type === 'totem') {                                                // a T: the pole is the middle, the ends glow
+      cells.forEach((q, i) => { const [x, y] = ctr(q); c.save(); c.translate(x, y); if (i === T.focus) drawIcon(c, 'totem', b.el, s * 1.05, t); else { const on = T.ends.indexOf(i) >= 0, pu = .5 + .5 * Math.sin(t * 2.5 + i); c.fillStyle = rgba(p.glow, on ? .35 + .3 * pu : .2); c.beginPath(); c.arc(0, 0, s * (on ? .16 : .11), 0, TAU); c.fill(); if (on) { c.strokeStyle = rgba(p.glow, .5); c.lineWidth = Math.max(1, s / 26); c.beginPath(); c.arc(0, 0, s * .26, 0, TAU); c.stroke(); } } c.restore(); });
+      c.save(); c.strokeStyle = rgba(p.glow, .35); c.lineWidth = Math.max(1, s / 24); outline(c, cells, s); c.restore();
+      return;
+    }
+    if (b.type === 'frame') {                                                // a ring of cut stone; sealed, the hole shines
+      const full = !!b.sealed;
+      c.save(); cells.forEach(([x, y]) => { c.fillStyle = '#0b1020'; c.fillRect(x * s + 3, y * s + 3, s - 6, s - 6); c.strokeStyle = rgba(NEUTRAL.glow, .45); c.lineWidth = Math.max(1, s / 28); c.strokeRect(x * s + 3, y * s + 3, s - 6, s - 6); });
+      c.strokeStyle = rgba('#ffffff', .8); c.lineWidth = Math.max(1.5, s / 18); outline(c, cells.filter(([x, y]) => !(x > 0 && x < 3 && y > 0 && y < 3)), s); c.restore();
+      c.save(); c.translate(2 * s, 2 * s); const pu = .5 + .5 * Math.sin(t * 2);
+      c.strokeStyle = full ? rgba('#ffd36b', .5 + .4 * pu) : rgba('#ffffff', .35); c.lineWidth = Math.max(1.5, s / 18); c.setLineDash(full ? [] : [s * .12, s * .12]); c.strokeRect(-s + 3, -s + 3, 2 * s - 6, 2 * s - 6); c.restore();
+      return;
+    }
+    cells.forEach((q, i) => { const [x, y] = ctr(q); c.save(); c.translate(x, y); drawIcon(c, b.type, b.el, s, t); c.restore(); });
+  }
   const iconCache = {};
   function iconUrl(type, el) {
     const key = type + el; if (iconCache[key]) return iconCache[key];
     const cv = document.createElement('canvas'); cv.width = cv.height = 96;
-    const c = cv.getContext('2d'); c.translate(48, 48);
-    if (type === 'amp') drawAmp(c, el, 46, 0); else drawIcon(c, type, el, type === 'nexus' || type === 'foundry' ? 48 : 80, 0);
+    const c = cv.getContext('2d'), T = TYPES[type], rc = T.merged ? RECIPES.find(r => r.result === type) : null;
+    const b = { type, el, r: 0, sealed: false, parts: rc ? partsFor(rc, el) : null }, d = dims(b), s = 84 / Math.max(d.w, d.h);
+    c.translate(48 - d.w * s / 2, 48 - d.h * s / 2); drawBuilding(c, b, s, 0);
     return (iconCache[key] = cv.toDataURL());
   }
 
@@ -403,16 +657,15 @@ FE.module(function (FE) {
   $('bm-zfit').addEventListener('click', () => fit());
 
   // ---------------------------------------------------------------- placing, moving, picking up
-  const at = (x, y, skip) => placed().find(b => { if (b === skip) return false; const d = dims(b); return x >= b.x && x < b.x + d.w && y >= b.y && y < b.y + d.h; });
+  const at = (x, y, skip) => placed().find(b => b !== skip && rel(b).some(([dx, dy]) => b.x + dx === x && b.y + dy === y));
   function fits(b, x, y) {
     const d = dims(b);
     if (x < 0 || y < 0 || x + d.w > B().cols || y + d.h > B().rows) return false;
-    for (let i = 0; i < d.w; i++) for (let j = 0; j < d.h; j++) if (at(x + i, y + j, b)) return false;
-    return true;
+    return cellsOf(b, x, y).every(([cx, cy]) => !at(cx, cy, b));
   }
   function place(b, x, y) { if (!fits(b, x, y)) return false; b.x = x; b.y = y; b.on = true; changed(); FE.render(); if (FE.sfx) FE.sfx('build'); return true; }
-  // turning an amplifier: while you hold one, R turns it; on a placed one, the Turn button; with neither, R (and the button on the left) turns
-  // the amplifiers waiting in the inventory
+  // turning (the amplifier, the totem): while you hold one, R turns it; on a placed one, the Turn button; with neither, R (and the button on the left)
+  // turns the turnable buildings waiting in the inventory
   function turnKey() {
     if (drag) { drag.b.r = ((drag.b.r | 0) + 1) % 4; ghost.style.transform = `rotate(${drag.b.r * 90}deg)`; return; }
     if (sel && TYPES[sel.type].turn) { turnPlaced(sel); return; }
@@ -482,20 +735,28 @@ FE.module(function (FE) {
   const partners = b => E().links.filter(l => l.a === b);                        // the links of this building's own synergy
   const nameOf = b => b.type === 'nexus' ? `${b.el} nexus` : TYPES[b.type].name;
   function popHtml(b) {
-    const t = TYPES[b.type], sy = SYN[t.syn], mine = partners(b);
+    const t = TYPES[b.type], sy = SYN[t.syn], mine = partners(b), e = E();
     let h = `<h5>${label(b)}</h5><p>${t.text}</p>`;
-    if (b.type === 'nexus') {
-      const lv = B().nexus[b.el], can = FE.restore && FE.restore.nexusUp();
-      h += `<p>Level ${lv} of ${NEXUS_MAX}: ${FE.fmt(nexusRate(b))} essence a second. Synergies of ${b.el} buildings ×${lvAmp(b.el).toFixed(1)}.</p>`;
+    if (b.type === 'nexus' || b.type === 'hyper') {
+      const lv = B().nexus[b.el], can = FE.restore && FE.restore.nexusUp(), n = e.rank[b.id];
+      h += `<p>${b.type === 'nexus' && n ? `The ${n + 1}${['th', 'st', 'nd', 'rd'][n + 1 < 4 ? n + 1 : 0]} ${b.el} nexus makes ${Math.round(Math.pow(NEXUS_DIM, n) * 100)}% of the first. ` : ''}${FE.fmt(nexusRate(b))} essence a second. Level ${lv} of ${NEXUS_MAX}: synergies of ${b.el} buildings ×${lvAmp(b.el).toFixed(1)}.</p>`;
       if (lv < NEXUS_MAX && !can) h += '<p>Upgrades open when the world reaches restoration Tier 3 (research any golem).</p>';
+    } else if (b.type === 'prism') h += `<p>${FE.fmt(nexusRate(b))} essence a second.</p>`;
+    const nb = e.amp[b.id] || 0, nt = e.tot[b.id] || 0;
+    if (nb) h += `<p class="good">Amplified by ${nb} amplifier${nb === 1 ? '' : 's'}: ×${(e.boost(b) / (nt || 1)).toFixed(2)}.</p>`;
+    if (nt) h += `<p class="good">Resonance: ${nt} neutral buildings share a totem: ×${nt}.</p>`;
+    if (b.type === 'frame') {
+      const f = e.frames[b.id] || {};
+      h += b.sealed ? `<p class="good">Sealed: ${(b.inner || []).map(q => nameOf(q)).join(', ')} work as one, ×${FRAME_MULT}.</p>`
+        : f.ready ? '<p class="good">The hole is full. Seal it: what is inside becomes part of this neutral building.</p>' : '<p>The 2 × 2 hole must be completely filled with whole buildings.</p>';
     }
-    const nb = E().boosts[b.id] || 0;
-    if (nb) h += `<p class="good">Amplified by ${nb} amplifier${nb === 1 ? '' : 's'}: ×${E().boost(b).toFixed(2)}.</p>`;
-    if (b.type === 'amp') { const l = E().ampLinks.find(x => x.a === b); h += `<p>${l ? `Boosting the ${nameOf(l.t)} in front of it${l.t.type === 'amp' ? ', and so everything it points to' : ''}.` : 'Nothing stands in front of it.'}</p>`; }
-    else h += `<p>Synergy, <b class="syn-k" data-syn="${t.syn}">${sy.name}</b>: ${sy.text}</p>`
-      + (mine.length ? `<p class="good">Now: touching ${mine.map(l => nameOf(l.b)).join(', ')}.</p>` : '<p>No synergy yet: nothing it works with touches it.</p>');
+    if (b.type === 'amp' || b.type === 'mega') { const ls = e.ampLinks.filter(x => x.a === b); h += `<p>${ls.length ? `Boosting the ${ls.map(l => nameOf(l.t)).join(' and the ')} in front of it${ls.some(l => l.t.type === 'amp' || l.t.type === 'mega') ? ', and so what it points to' : ''}.` : 'Nothing stands in front of it.'}</p>`; }
+    else if (sy) h += `<p>Synergy, <b class="syn-k" data-syn="${t.syn}">${sy.name}</b>: ${sy.text}</p>`
+      + (b.type === 'totem' || b.type === 'frame' ? '' : mine.length ? `<p class="good">Now: touching ${mine.map(l => nameOf(l.b)).join(', ')}.</p>` : '<p>No synergy yet: nothing it works with touches it.</p>');
     h += '<div class="btns">';
-    if (b.type === 'nexus' && B().nexus[b.el] < NEXUS_MAX) { const lv = B().nexus[b.el], ok = FE.restore && FE.restore.nexusUp(); h += `<button type="button" data-a="up" ${!ok || B().essence < NEXUS_UP[lv] ? 'disabled' : ''}>Upgrade: ${FE.fmt(NEXUS_UP[lv])} essence</button>`; }
+    if ((b.type === 'nexus' || b.type === 'hyper') && B().nexus[b.el] < NEXUS_MAX) { const lv = B().nexus[b.el], ok = FE.restore && FE.restore.nexusUp(); h += `<button type="button" data-a="up" ${!ok || B().essence < NEXUS_UP[lv] ? 'disabled' : ''}>Upgrade: ${FE.fmt(NEXUS_UP[lv])} essence</button>`; }
+    if (b.type === 'frame' && !b.sealed) h += `<button type="button" data-a="seal" ${(e.frames[b.id] || {}).ready ? '' : 'disabled'}>Seal</button>`;
+    if (b.type === 'frame' && b.sealed) h += '<button type="button" data-a="unseal">Break the seal</button>';
     if (t.turn) h += '<button type="button" data-a="turn">Turn</button>';
     h += '<button type="button" data-a="take">Take into inventory</button><button type="button" data-a="close">Close</button></div>';
     return h;
@@ -517,6 +778,58 @@ FE.module(function (FE) {
     else if (a === 'turn') turnPlaced(b);
     else if (a === 'close') closePop();
     else if (a === 'up') upgradeNexus(b.el);
+    else if (a === 'seal') sealFrame(b);
+    else if (a === 'unseal') unsealFrame(b);
+  });
+
+  // ---------------------------------------------------------------- the vault ring: sealing and breaking the seal
+  function sealFrame(f) {
+    const fr = E().frames[f.id]; if (!fr || !fr.ready) return;
+    f.inner = fr.inner.map(b => ({ type: b.type, el: b.el, r: b.r | 0, cells: b.cells, parts: b.parts, ix: b.x - f.x, iy: b.y - f.y }));
+    fr.inner.forEach(b => B().list.splice(B().list.indexOf(b), 1));
+    f.sealed = true; changed(); popSig = '';
+    if (FE.toast) FE.toast('The vault is sealed. Everything inside is one neutral building now, and works 1.5 times as well.', 4200);
+    if (FE.sfx) FE.sfx('discover');
+    FE.render();
+  }
+  function unsealFrame(f) {                                                     // the buildings go back to the inventory
+    (f.inner || []).forEach(q => B().list.push({ id: B().nextId++, type: q.type, el: q.el, x: 0, y: 0, r: q.r | 0, on: false, cells: q.cells, parts: q.parts }));
+    f.inner = []; f.sealed = false; changed(); popSig = ''; invSig = '';
+    if (FE.toast) FE.toast('The seal is broken. The buildings are back in your inventory.', 3600);
+    FE.render();
+  }
+
+  // ---------------------------------------------------------------- merging: a formation that matches a blueprint you own
+  const mp = $('bm-merge'), declined = new Set();
+  let mKey = '';
+  const bounds = cells => ({ x0: Math.min(...cells.map(q => q[0])), y0: Math.min(...cells.map(q => q[1])), x1: Math.max(...cells.map(q => q[0])) + 1, y1: Math.max(...cells.map(q => q[1])) + 1 });
+  function doMerge(m) {
+    const rc = m.recipe, bb = bounds(m.cells), T = TYPES[rc.result];
+    const parts = m.parts.map(p => ({ type: p.type, el: p.el, x: p.x - bb.x0, y: p.y - bb.y0, r: p.r | 0 }));
+    m.parts.forEach(p => { const i = B().list.indexOf(p); if (i >= 0) B().list.splice(i, 1); });
+    B().list.push({ id: B().nextId++, type: rc.result, el: m.el, x: bb.x0, y: bb.y0, r: T.turn ? m.r | 0 : 0, on: true, cells: norm(m.cells), parts });
+    changed(); closePop(); mKey = ''; declined.clear();
+    if (FE.restore) FE.restore.onBuild(1);
+    if (FE.toast) FE.toast(`The buildings merge into the ${T.name}.`, 4200);
+    if (FE.sfx) FE.sfx('discover');
+    FE.render();
+  }
+  function renderMerge() {
+    const e = E(), m = !drag && !sel ? e.merges.find(x => !declined.has(x.key)) : null;
+    if (!m) { mp.hidden = true; mKey = ''; return; }
+    mp.hidden = false;
+    if (mKey !== m.key) {
+      mKey = m.key; const T = TYPES[m.recipe.result];
+      mp.innerHTML = `<h5>Merge into the ${T.name}?</h5><p>${m.parts.length} buildings become one, on the ${m.cells.length} tiles they cover. They stop working with each other: it is one building.</p><div class="btns"><button type="button" data-a="merge">Merge</button><button type="button" data-a="later">Not now</button></div>`;
+    }
+    const bb = bounds(m.cells), x = ox + bb.x1 * TS * zoom + 10, y = oy + bb.y0 * TS * zoom;
+    mp.style.left = clamp(x + 270 > W - 320 ? ox + bb.x0 * TS * zoom - 270 : x, 8, W - 270) + 'px';
+    mp.style.top = clamp(y, 60, H - mp.offsetHeight - 150) + 'px';
+  }
+  mp.addEventListener('click', e => {
+    const a = e.target.closest('button') && e.target.closest('button').dataset.a; if (!a) return;
+    const m = E().merges.find(x => x.key === mKey); if (!m) return;
+    if (a === 'merge') doMerge(m); else { declined.add(m.key); renderMerge(); }
   });
 
   // ---------------------------------------------------------------- buying
@@ -538,11 +851,18 @@ FE.module(function (FE) {
     if (got) { if (FE.restore) FE.restore.onBuild(got); if (FE.sfx) FE.sfx('build'); FE.render(); }   // restoration Tier 3: 1-5% each
   }
   function buyNexus(el) {
-    if (B().nexus[el]) return;
+    if (B().nexus[el]) { buyMoreNexus(el); return; }
     const c = NEXUS_COST[nexusCount()]; if (B().essence < c) return;
-    B().essence -= c; B().nexus[el] = 1; addBuilding('nexus', el, false);
+    B().essence -= c; B().nexus[el] = 1; B().nx[el] = 1; addBuilding('nexus', el, false);
     FE.toast(`The ${el} nexus is yours. ${cap1(el)} is open on layer 1, and so are the ${el} buildings. Drag the nexus from the inventory onto the map: it only makes essence there.`, 7000);
     if (FE.sfx) FE.sfx('discover');
+    FE.render();
+  }
+  function buyMoreNexus(el) {                                                    // another nexus of an element you own: cheap, but it makes less
+    const c = moreCost(el); if (!B().nexus[el] || B().essence < c) return;
+    B().essence -= c; B().nx[el] = (B().nx[el] || 1) + 1; addBuilding('nexus', el, false);
+    if (FE.restore) FE.restore.onBuild(1);
+    if (FE.sfx) FE.sfx('build');
     FE.render();
   }
   function upgradeNexus(el) {
@@ -585,16 +905,14 @@ FE.module(function (FE) {
   const tog = (el, c, on) => { if (el.classList.contains(c) !== !!on) el.classList.toggle(c, !!on); };
   // what a frame says and does right now: { cost (the caption), can (a click would buy), locked, done, owned }
   function frameState(s) {
-    const owned = B().list.filter(b => b.type === s.type && b.el === s.el).length;
+    const owned = B().list.filter(b => b.type === s.type && (s.type !== 'nexus' || b.el === s.el)).length;
+    if (s.recipe) return bpHas(s.recipe.id) ? { cost: 'merge to make', done: true, owned } : { cost: 'blueprint needed', locked: true, lockText: 'blueprint', owned };
     if (s.type === 'nexus') {
-      const lv = B().nexus[s.el];
-      if (!lv) { const c = NEXUS_COST[nexusCount()]; return { cost: `${FE.fmt(c)} essence`, can: B().essence >= c, owned: 0 }; }
-      if (lv >= NEXUS_MAX) return { cost: `level ${lv} (max)`, done: true, owned };
-      const ok = FE.restore && FE.restore.nexusUp(), c = NEXUS_UP[lv];
-      return { cost: ok ? `upgrade: ${FE.fmt(c)}` : `owned · level ${lv}`, can: ok && B().essence >= c, done: !ok, owned };
+      if (!B().nexus[s.el]) { const c = NEXUS_COST[nexusCount()]; return { cost: `${FE.fmt(c)} essence`, can: B().essence >= c, owned: 0 }; }
+      const c = moreCost(s.el); return { cost: `${FE.fmt(c)} essence`, can: B().essence >= c, owned };
     }
     const c = priceOf(s.type), locked = !elOpen(s.el), k = TYPES[s.type].bulk && bulk > 1 ? ` (×${bulk})` : '';
-    return { cost: `${FE.fmt(c)} essence${k}`, can: !locked && B().essence >= c, locked, owned };
+    return { cost: `${FE.fmt(c)} essence${k}`, can: !locked && B().essence >= c, locked, lockText: 'locked', owned };
   }
   function renderShop() {
     put($('bm-ess'), `${FE.fmt(B().essence)} essence`);
@@ -603,9 +921,10 @@ FE.module(function (FE) {
     shop.querySelectorAll('.bm-tier').forEach(sec => { const shut = !!B().fold[sec.dataset.tier]; tog(sec, 'shut', shut); const h = sec.querySelector('.bm-th'); if (h.getAttribute('aria-expanded') !== String(!shut)) h.setAttribute('aria-expanded', String(!shut)); });
     for (const id in frames) {
       const fr = frames[id], st = frameState(fr.s);
-      put(fr.cost, st.cost); put(fr.n, fr.s.type !== 'nexus' && st.owned ? `×${st.owned}` : '');
+      put(fr.cost, st.cost); put(fr.n, st.owned ? `×${st.owned}` : '');
       tog(fr.f, 'locked', st.locked); tog(fr.f, 'poor', !st.can && !st.locked && !st.done); tog(fr.f, 'done', !!st.done);
       if (fr.lock.hidden !== !st.locked) fr.lock.hidden = !st.locked;
+      if (st.locked) put(fr.lock, st.lockText);
     }
     const s = B(), full = s.cols >= EXPAND.max, ec = expandCost(), xb = $('bm-expand');
     put($('bm-map'), `Map: ${s.cols} × ${s.rows} tiles`);
@@ -622,7 +941,8 @@ FE.module(function (FE) {
     else if (b.dataset.a === 'tier') { const t = b.closest('.bm-tier').dataset.tier; B().fold[t] = !B().fold[t]; FE.save(); }
     else if (b.dataset.a === 'buy') {
       const s = frames[b.dataset.id].s;
-      if (s.type === 'nexus') { if (B().nexus[s.el]) upgradeNexus(s.el); else buyNexus(s.el); }
+      if (s.recipe) return;
+      if (s.type === 'nexus') buyNexus(s.el);
       else buy(s.type, TYPES[s.type].bulk ? bulk : 1);
     }
     renderPage();
@@ -631,17 +951,30 @@ FE.module(function (FE) {
   const synTip = k => {
     const d = SYN[k], n = E().syn[k] || 0, of = Object.keys(TYPES).filter(t => TYPES[t].syn === k).map(t => TYPES[t].name).join(', ');
     return `<b>${d.name}</b><span class="t-dim">${of}</span><br>${d.text}<br>`
-      + (n ? `<span class="t-good">Now: ${n} link${n === 1 ? '' : 's'}.</span>` : `<span class="t-dim">No links yet. ${k === 'focus' ? 'Point an amplifier at a building.' : 'The buildings must touch: they share an edge.'}</span>`);
+      + (n ? `<span class="t-good">Now: ${n} link${n === 1 ? '' : 's'}.</span>` : `<span class="t-dim">No links yet. ${k === 'focus' ? 'Point an amplifier at a building.' : k === 'resonance' ? 'Attach two or more neutral buildings to the ends of a totem.' : k === 'vault' ? 'Fill the hole of a vault ring and seal it.' : 'The buildings must touch: they share an edge.'}</span>`);
   };
+  // a small picture of a formation: each part its own shade
+  function formationHtml(rc) {
+    const parts = partsFor(rc, rc.el === '*' ? 'neutral' : rc.el), grid = {}; let w = 0, h = 0;
+    parts.forEach((p, pi) => { const T = TYPES[p.type]; rot(T.cells, T.turn ? p.r : 0).forEach(([x, y]) => { grid[(x + p.x) + ',' + (y + p.y)] = [p, pi]; w = Math.max(w, x + p.x + 1); h = Math.max(h, y + p.y + 1); }); });
+    let o = `<span style="display:inline-grid;grid-template-columns:repeat(${w},15px);gap:1px;margin:5px 0 2px">`;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const g = grid[x + ',' + y]; o += g ? `<i style="display:block;width:15px;height:15px;border-radius:3px;background:${rgba(pal(g[0].el).glow, g[1] % 2 ? .95 : .6)}"></i>` : '<i style="display:block;width:15px;height:15px"></i>'; }
+    return o + '</span>';
+  }
   // hovering a frame shows what the building does
   function frameTip(s) {
-    const t = TYPES[s.type], st = frameState(s), sy = SYN[t.syn];
-    let h = `<b>${s.type === 'nexus' ? `${cap1(s.el)} Nexus` : t.name}</b><span class="t-dim">Tier ${t.tier} · ${s.el}${t.size === 2 ? ' · 2 × 2 tiles' : t.w ? ' · 1 × 2 tiles' : ''}</span><br>${t.text}`;
-    h += `<br><span class="t-gold">Synergy, ${sy.name}:</span> ${sy.text}`;
+    const t = TYPES[s.type], st = frameState(s), sy = SYN[t.syn], size = t.merged ? '' : t.hole ? ' · 4 × 4 ring' : s.type === 'spring' ? ' · a cross, 3 × 3' : s.type === 'totem' ? ' · a T' : t.w === 2 && t.h === 2 ? ' · 2 × 2 tiles' : t.h === 2 ? ' · 1 × 2 tiles' : '';
+    let h = `<b>${s.type === 'nexus' ? `${cap1(s.el)} Nexus` : t.name}</b><span class="t-dim">Tier ${t.tier} · ${s.el}${size}</span><br>${t.text}`;
+    if (s.recipe) {
+      h += `<br><span class="t-gold">Formation:</span> ${s.recipe.note}<br>${formationHtml(s.recipe)}<br>`
+        + (bpHas(s.recipe.id) ? '<span class="t-good">Blueprint owned. Build the formation on the map and the game offers to merge it.</span>' : `<span class="t-bad">Blueprint needed: buy it in the Echoes tree, Blueprints section (${s.recipe.cost} echoes).</span>`);
+      return h;
+    }
+    if (sy) h += `<br><span class="t-gold">Synergy, ${sy.name}:</span> ${sy.text}`;
     if (s.type === 'nexus') {
       const lv = B().nexus[s.el];
-      if (!lv) h += `<br><span class="t-dim">Opens ${s.el} on layer 1, and the ${s.el} buildings. Each nexus you own makes the next one cost more.</span>`;
-      else if (lv < NEXUS_MAX) h += FE.restore && FE.restore.nexusUp() ? `<br><span class="t-dim">Level ${lv}. Click to upgrade: more essence, and stronger synergies for the ${s.el} buildings.</span>` : `<br><span class="t-dim">Level ${lv}. Upgrades open when the world reaches restoration Tier 3.</span>`;
+      if (!lv) h += `<br><span class="t-dim">Opens ${s.el} on layer 1, and the ${s.el} buildings. Each element you open makes the next one cost more.</span>`;
+      else h += `<br><span class="t-dim">Click to buy another ${s.el} nexus. Each one makes ${Math.round(NEXUS_DIM * 100)}% of the one before it. Level ${lv}: upgrade it from its pop-up on the map${FE.restore && FE.restore.nexusUp() ? '' : ' (opens at restoration Tier 3)'}.</span>`;
     } else if (st.locked) h += `<br><span class="t-bad">Buy the ${s.el} nexus first: it opens the ${s.el} buildings.</span>`;
     else h += `<br><span class="t-dim">${st.owned ? `You own ${st.owned}. ` : ''}Click to buy${t.bulk && bulk > 1 ? ` up to ${bulk}` : ''}. It goes to the inventory: drag it onto the map.</span>`;
     return h;
@@ -658,27 +991,27 @@ FE.module(function (FE) {
   }, 'left');
   function invHtml() {
     const stacks = {};
-    B().list.filter(b => !b.on).forEach(b => { const k = b.type + '.' + b.el; (stacks[k] = stacks[k] || []).push(b); });
-    const order = SHOP.map(s => s.type + '.' + s.el), keys = Object.keys(stacks).sort((x, y) => order.indexOf(x) - order.indexOf(y));
+    B().list.filter(b => !b.on).forEach(b => { const k = b.type + '.' + b.el + '.' + (b.sealed ? 1 : 0); (stacks[k] = stacks[k] || []).push(b); });
+    const order = SHOP.map(s => s.type + '.' + s.el), keys = Object.keys(stacks).sort((x, y) => order.indexOf(x.slice(0, -2)) - order.indexOf(y.slice(0, -2)));
     return '<span class="lbl">inventory</span>' + (keys.length ? keys.map(k => {
-      const [type, el] = k.split('.'), n = stacks[k].length;
-      return `<div class="bm-card" data-k="${k}" style="--c:${pal(el).glow}" title=""><img src="${iconUrl(type, el)}" alt="" style="transform:rotate(${(stacks[k][0].r | 0) * 90}deg)">${type === 'nexus' ? el + ' nexus' : TYPES[type].short}${n > 1 ? `<i>×${n}</i>` : ''}</div>`;
+      const [type, el, sl] = k.split('.'), n = stacks[k].length;
+      return `<div class="bm-card" data-k="${k}" style="--c:${pal(el).glow}" title=""><img src="${iconUrl(type, el)}" alt="" style="transform:rotate(${(stacks[k][0].r | 0) * 90}deg)">${type === 'nexus' ? el + ' nexus' : TYPES[type].short}${sl === '1' ? ' (sealed)' : ''}${n > 1 ? `<i>×${n}</i>` : ''}</div>`;
     }).join('') : '<span class="empty">Empty. Buildings you buy wait here; drag one onto the map to place it. Drag a placed building back here to take it up.</span>');
   }
   inv.addEventListener('pointerdown', e => {
     const c = e.target.closest('.bm-card'); if (!c || e.button) return;
-    const [type, el] = c.dataset.k.split('.'), b = B().list.find(x => !x.on && x.type === type && x.el === el);
+    const [type, el, sl] = c.dataset.k.split('.'), b = B().list.find(x => !x.on && x.type === type && x.el === el && !!x.sealed === (sl === '1'));
     if (b) { e.preventDefault(); startDrag(b, e, true); }
   });
   if (FE.tip) FE.tip(inv, (el, t) => { const c = t.closest && t.closest('.bm-card'); if (!c || drag) return ''; const [type, e2] = c.dataset.k.split('.'); return `<b>${label({ type, el: e2 })}</b>${TYPES[type].text}<br><span class="t-dim">Drag it onto the map.</span>`; }, 'top');
 
   function renderPage() {
-    const nl = E().links.length + E().ampLinks.length;
+    const e = E(), nl = e.links.length + e.ampLinks.length;
     const sub = `${placed().length} placed · ${nl} synergy link${nl === 1 ? '' : 's'}`;
     if ($('bm-sub').textContent !== sub) $('bm-sub').textContent = sub;
     renderShop();
     const ih = invHtml(); if (ih !== invSig) { invSig = ih; const sl = inv.scrollLeft; inv.innerHTML = ih; inv.scrollLeft = sl; }
-    renderPop();
+    renderPop(); renderMerge();
   }
 
   // ---------------------------------------------------------------- one frame of the map
@@ -688,12 +1021,11 @@ FE.module(function (FE) {
     T = now / 1000;
     if (cv.clientWidth !== W || cv.clientHeight !== H) fit(true);
     if (!W) return;
-    const c = ctx, s = TS * zoom, cols = B().cols, rows = B().rows, mode = FOR.sceneMode();
+    const c = ctx, s = TS * zoom, cols = B().cols, rows = B().rows, mode = FOR.sceneMode(), e = E();
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.fillStyle = mode === 'cave' ? '#07060a' : '#050a08'; c.fillRect(0, 0, W, H);
     for (let i = 0; i < 90; i++) { c.fillStyle = `rgba(170,190,255,${.03 + .05 * hs(i, 3)})`; c.beginPath(); c.arc(hs(i, 1) * W, hs(i, 2) * H, 1 + 3 * hs(i, 4), 0, TAU); c.fill(); }
-    // the ground: a tile floor with a soft edge
-    c.fillStyle = mode === 'cave' ? '#141119' : '#0c1611';
+    c.fillStyle = mode === 'cave' ? '#141119' : '#0c1611';                      // the ground: a tile floor with a soft edge
     c.fillRect(ox, oy, cols * s, rows * s);
     c.strokeStyle = 'rgba(170,190,255,.08)'; c.lineWidth = 1; c.beginPath();
     for (let x = 0; x <= cols; x++) { c.moveTo(ox + x * s, oy); c.lineTo(ox + x * s, oy + rows * s); }
@@ -701,47 +1033,52 @@ FE.module(function (FE) {
     c.stroke();
     c.strokeStyle = 'rgba(170,190,255,.35)'; c.lineWidth = 2; c.strokeRect(ox, oy, cols * s, rows * s);
     const ctr = b => { const d = dims(b); return [ox + (b.x + d.w / 2) * s, oy + (b.y + d.h / 2) * s]; };
-    // synergy links: one line for each pair of buildings that work together, in both buildings' colours, with a pulse running along it
-    c.lineCap = 'round';
+    const held = b => drag && drag.moved && (b === drag.b || b.host === drag.b);
+    c.lineCap = 'round';                                                          // synergy links: one line for each pair, in both colours, with a pulse
     const drawn = new Set();
-    for (const l of E().links) {
-      if (drag && drag.moved && (l.a === drag.b || l.b === drag.b)) continue;
-      const key = Math.min(l.a.id, l.b.id) + '-' + Math.max(l.a.id, l.b.id); if (drawn.has(key)) continue; drawn.add(key);
+    for (const l of e.links) {
+      if (held(l.a) || held(l.b)) continue;
+      const key = l.a.id < l.b.id ? l.a.id + '-' + l.b.id : l.b.id + '-' + l.a.id; if (drawn.has(key)) continue; drawn.add(key);
       const [x1, y1] = ctr(l.a), [x2, y2] = ctr(l.b), g = c.createLinearGradient(x1, y1, x2, y2);
       g.addColorStop(0, rgba(pal(l.a.el).glow, .75)); g.addColorStop(1, rgba(pal(l.b.el).glow, .75));
       c.strokeStyle = g; c.lineWidth = Math.max(1.5, 3 * zoom); c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
-      const u = (T * .7 + (l.a.id * 7 + l.b.id) * .13) % 1; c.fillStyle = '#fff'; c.beginPath(); c.arc(x1 + (x2 - x1) * u, y1 + (y2 - y1) * u, Math.max(1.5, 2.5 * zoom), 0, TAU); c.fill();
+      const u = (T * .7 + (String(l.a.id).length * 7 + String(l.b.id).length + (parseInt(l.a.id) || 0)) * .13) % 1; c.fillStyle = '#fff'; c.beginPath(); c.arc(x1 + (x2 - x1) * u, y1 + (y2 - y1) * u, Math.max(1.5, 2.5 * zoom), 0, TAU); c.fill();
     }
-    for (const b of placed()) {                                                  // the buildings
-      if (drag && drag.b === b && drag.moved) continue;
-      const d = dims(b), x = ox + b.x * s, y = oy + b.y * s;
-      c.fillStyle = rgba(pal(b.el).glow, b === sel ? .22 : b === hoverB ? .16 : .08); c.fillRect(x + 2, y + 2, d.w * s - 4, d.h * s - 4);
-      if (b === sel) { c.strokeStyle = '#fff'; c.lineWidth = 2; c.strokeRect(x + 1, y + 1, d.w * s - 2, d.h * s - 2); }
-      c.save(); c.translate(x + d.w * s / 2, y + d.h * s / 2);
-      if (b.type === 'amp') { c.rotate((b.r | 0) * Math.PI / 2); drawAmp(c, b.el, s, T); } else drawIcon(c, b.type, b.el, s * (d.w === 2 ? .95 : 1), T);
+    const paint = (b, a) => {
+      const x = ox + b.x * s, y = oy + b.y * s;
+      c.save(); c.translate(x, y); c.globalAlpha = a == null ? 1 : a; drawBuilding(c, b, s, T);
+      if (b === sel || b === hoverB) { c.strokeStyle = b === sel ? '#fff' : 'rgba(255,255,255,.5)'; c.lineWidth = 2; outline(c, rel(b), s); }
       c.restore();
-      const nb = E().boosts[b.id];
-      if (nb) { c.font = `600 ${Math.max(10, 13 * zoom)}px "Times New Roman", serif`; c.textAlign = 'left'; c.fillStyle = '#ffd36b'; c.fillText(`×${E().boost(b).toFixed(2)}`, x + 5, y + 4 + Math.max(10, 13 * zoom)); }
+      const w = e.boost(b);
+      if (w > 1.001) { c.font = `600 ${Math.max(10, 13 * zoom)}px "Times New Roman", serif`; c.textAlign = 'left'; c.fillStyle = '#ffd36b'; c.fillText(`×${w.toFixed(2)}`, x + 5, y + 4 + Math.max(10, 13 * zoom)); }
+    };
+    for (const b of placed()) { if (drag && drag.b === b && drag.moved) continue; paint(b); const fs = e.frames[b.id]; if (fs && fs.ready) { c.fillStyle = `rgba(255,211,107,${.15 + .15 * Math.sin(T * 4)})`; c.fillRect(ox + (b.x + 1) * s, oy + (b.y + 1) * s, 2 * s, 2 * s); } }
+    for (const v of e.virt) if (!held(v)) paint(v);                             // buildings sealed inside a vault ring
+    for (const m of e.merges) {                                                   // formations ready to merge
+      c.save(); c.translate(ox, oy); c.strokeStyle = `rgba(255,211,107,${.6 + .4 * Math.sin(T * 5)})`; c.lineWidth = Math.max(2, 3 * zoom); c.fillStyle = 'rgba(255,211,107,.1)';
+      m.cells.forEach(([x, y]) => c.fillRect(x * s, y * s, s, s)); outline(c, m.cells, s); c.restore();
     }
     c.lineCap = 'round';                                                          // amplifiers: a gold line to what stands in front of each
-    for (const l of E().ampLinks) {
-      if (drag && drag.moved && (l.a === drag.b || l.t === drag.b)) continue;
-      const [x1, y1] = ctr(l.a), [x2, y2] = ctr(l.t), u = (T * .9 + l.a.id * .17) % 1;
+    for (const l of e.ampLinks) {
+      if (held(l.a) || held(l.t)) continue;
+      const [x1, y1] = ctr(l.a), [x2, y2] = ctr(l.t), u = (T * .9 + (parseInt(l.a.id) || 1) * .17) % 1;
       c.strokeStyle = 'rgba(255,211,107,.8)'; c.lineWidth = Math.max(1.5, 2.5 * zoom); c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
       c.fillStyle = '#ffd36b'; c.beginPath(); c.arc(x1 + (x2 - x1) * u, y1 + (y2 - y1) * u, Math.max(2, 3 * zoom), 0, TAU); c.fill();
     }
     if (drag && drag.moved && mouse) {                                           // where the building would land
-      const dd = dims(drag.b), n = dd.w, m = dd.h, [tx, ty] = toTile(mouse[0] - (dd.w - 1) * s / 2, mouse[1] - (dd.h - 1) * s / 2), ok = fits(drag.b, tx, ty);
-      if (tx > -n && ty > -m && tx < cols && ty < rows) {
-        c.fillStyle = ok ? 'rgba(111,227,163,.22)' : 'rgba(255,106,90,.22)'; c.fillRect(ox + tx * s, oy + ty * s, n * s, m * s);
-        c.strokeStyle = ok ? '#6fe3a3' : '#ff6a5a'; c.lineWidth = 2; c.strokeRect(ox + tx * s, oy + ty * s, n * s, m * s);
+      const dd = dims(drag.b), [tx, ty] = toTile(mouse[0] - (dd.w - 1) * s / 2, mouse[1] - (dd.h - 1) * s / 2), ok = fits(drag.b, tx, ty);
+      if (tx > -dd.w && ty > -dd.h && tx < cols && ty < rows) {
+        c.save(); c.translate(ox + tx * s, oy + ty * s);
+        c.globalAlpha = .55; drawBuilding(c, drag.b, s, T); c.globalAlpha = 1;
+        c.fillStyle = ok ? 'rgba(111,227,163,.2)' : 'rgba(255,106,90,.22)'; rel(drag.b).forEach(([x, y]) => c.fillRect(x * s, y * s, s, s));
+        c.strokeStyle = ok ? '#6fe3a3' : '#ff6a5a'; c.lineWidth = 2; outline(c, rel(drag.b), s); c.restore();
         if (ok) {                                                                 // the synergy links it would make there
-          const ghostB = Object.assign({}, drag.b, { x: tx, y: ty, on: true }), seen = new Set();
+          const ghostB = Object.assign({}, drag.b, { x: tx, y: ty, on: true }), seen = new Set(), gc = [ox + (tx + dd.w / 2) * s, oy + (ty + dd.h / 2) * s];
           c.setLineDash([4, 5]); c.lineWidth = 1.5;
           for (const l of linksOf(placed().filter(o => o !== drag.b).concat([ghostB]))) {
             if (l.a !== ghostB && l.b !== ghostB) continue;
             const o = l.a === ghostB ? l.b : l.a; if (seen.has(o)) continue; seen.add(o);
-            const [x2, y2] = ctr(o); c.strokeStyle = rgba(pal(o.el).glow, .85); c.beginPath(); c.moveTo(ox + (tx + n / 2) * s, oy + (ty + m / 2) * s); c.lineTo(x2, y2); c.stroke();
+            const [x2, y2] = ctr(o); c.strokeStyle = rgba(pal(o.el).glow, .85); c.beginPath(); c.moveTo(gc[0], gc[1]); c.lineTo(x2, y2); c.stroke();
           }
           c.setLineDash([]);
         }
@@ -756,7 +1093,7 @@ FE.module(function (FE) {
     const s = FE.state; if (!s.cur) return;
     const b = B();
     if (open() && !b.given) {                                                     // the first nexus is free, on the map, when the map opens
-      const el = FOR.home(); b.given = true; b.nexus[el] = Math.max(1, b.nexus[el]); addBuilding('nexus', el, true);
+      const el = FOR.home(); b.given = true; b.nexus[el] = Math.max(1, b.nexus[el]); b.nx[el] = Math.max(1, b.nx[el] || 0); addBuilding('nexus', el, true);
       setTimeout(() => FE.toast(`The ${FOR.vname(el, 1)} has grown, and a ${el} nexus has risen on the building map, left of this layer. It makes essence for new buildings.`, 6400), 2600);
     }
     const r = essRate() * dt; b.essence += r; b.made += r;
@@ -789,6 +1126,7 @@ FE.module(function (FE) {
     addEssence: n => { B().essence += n; },
     countFor: el => B().list.filter(b => b.el === el && b.on).length,          // read by restore.js
     synergy: () => E().syn,
-    open, TYPES, SYN
+    open, TYPES, SYN, RECIPES, formation: formationHtml, icon: iconUrl,
+    refresh: () => { dirty = true; }                                            // the map changed from outside (tests)
   };
 });

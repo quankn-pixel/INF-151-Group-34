@@ -5,7 +5,7 @@
  * system. Each file keeps up to COPIES of itself, so quick repeats (gathering) overlap instead of cutting each other off.
  *
  * This file only listens: it wraps a few FE functions and hooks after the other files have loaded, and plays a sound when
- * they do something. No other file calls it, so the game runs the same without it. Load it after forestplay.js and before
+ * they do something. No other file calls it, so the game runs the same without it. Load it after forest.js and before
  * controls.js. */
 FE.module(function (FE) {
   const $ = FE.$;
@@ -16,12 +16,12 @@ FE.module(function (FE) {
   const SOUNDS = {
     gather:   { files: ['gather1', 'gather2', 'gather3'], vol: 0.2, gap: 0.11, low: true },
     build:    { files: ['build1', 'build2'], vol: 0.55 },   // any build, unit or upgrade
-    discover: { files: ['discover'], vol: 0.5 },            // a fusion, a skill, a quest done
+    discover: { files: ['discover'], vol: 0.5 },            // a fusion, a skill
     condense: { files: ['condense'], vol: 0.6 },            // a vessel grows, a star condenses
     conjure:  { files: ['conjure'], vol: 0.5 },             // crystals
     arrive:   { files: ['arrive'], vol: 0.45 },             // Venture Forth, an invasion
     defeat:   { files: ['defeat'], vol: 0.35 },             // a battle won
-    raid:     { files: ['raid'], vol: 0.55 },               // a battle or a quest lost
+    raid:     { files: ['raid'], vol: 0.55 },               // a battle lost
     end:      { files: ['end'], vol: 0.7 },                 // the star core, the ending
     ui:       { files: ['ui'], vol: 0.25, gap: 0.08, low: true }   // links, tabs, panel buttons
   };
@@ -168,7 +168,7 @@ FE.module(function (FE) {
     };
     const sum = o => Object.values(o || {}).reduce((a, n) => a + (+n || 0), 0);
 
-    // the forest (forest.js calls these hooks, which forestplay.js has filled in)
+    // the forest (forest.js calls these hooks, )
     const M = FE.forest && FE.forest.mods;
     if (M) {
       const hook = (k, name) => { const fn = M[k]; M[k] = function () { const r = fn.apply(this, arguments); FE.sfx(name); return r; }; };
@@ -190,8 +190,7 @@ FE.module(function (FE) {
     // notices that come from deep inside other files
     wrap(FE, 'toast', () => {
       const t = $('toast').textContent;
-      if (/^Quest complete/.test(t)) FE.sfx('discover');
-      else if (/^Quest failed|^The invasion succeeded/.test(t)) FE.sfx('raid');
+      if (/^The invasion succeeded/.test(t)) FE.sfx('raid');
       else if (/^The invasion is beaten/.test(t)) FE.sfx('defeat');
       else if (/^Invasion \d/.test(t)) FE.sfx('arrive');
     });
@@ -209,6 +208,6 @@ FE.module(function (FE) {
 
   // a quiet tick for links, tabs and panel buttons
   document.addEventListener('click', e => {
-    if (e.target.closest && e.target.closest('button.link, .nav, .tab, .l2-tab, .fp-b, .panel button, #eg button, #eg-end button, .u-btns button, .node, .trip-btn, #sc-btn')) FE.sfx('ui');
+    if (e.target.closest && e.target.closest('button.link, .nav, .tab, .l2-tab, .panel button, #eg button, #eg-end button, .u-btns button, .node, .trip-btn, #sc-btn')) FE.sfx('ui');
   });
 });

@@ -10,8 +10,6 @@
  * Clicking does not gather. Every click adds momentum (MOM), and momentum multiplies the passive production of the element
  * you are looking at. It drains away when you stop. The vessel itself makes a small trickle (BASE_RATE), so there is always
  * something for momentum to multiply. Each element plays a little differently (TRAITS).
- * Each element also has a pair of conversion builds: the refiner turns the element into its own gem form, and the catalyst
- * turns those gems back into much more of the element (REFINE).
  *
  * You start with one element. The others open on layer 1 when you own their elemental nexus (buildings.js, layer 2).
  *
@@ -31,9 +29,8 @@ FE.module(function (FE) {
 
   // ---------------------------------------------------------------- state
   // up[build] = how many you own of each fusion level: [base, fused, fused twice, fused three times]. fu[build] = fusions made so far.
-  // gems = the element's own gem form (made by the refiner, spent by the catalyst).
-  const BUILDS = ['res', 'gath', 'harm', 'eng', 'ref', 'cat'];
-  const blankEl = () => ({ count: 0, tier: 0, gems: 0, up: Object.fromEntries(BUILDS.map(b => [b, [0, 0, 0, 0]])), fu: Object.fromEntries(BUILDS.map(b => [b, 0])) });
+  const BUILDS = ['res', 'gath', 'harm', 'eng'];
+  const blankEl = () => ({ count: 0, tier: 0, up: Object.fromEntries(BUILDS.map(b => [b, [0, 0, 0, 0]])), fu: Object.fromEntries(BUILDS.map(b => [b, 0])) });
   // stats: what each element has done, ever (an extinguish does not clear it). The restoration bar (restore.js) reads it.
   const blankStats = () => Object.fromEntries(IDS.map(k => [k, { buys: 0, ext: 0, best: 0, grows: 0 }]));
   const blank = () => ({ cur: null, home: null, seen: {}, els: Object.fromEntries(IDS.map(k => [k, blankEl()])), stats: blankStats(), ext: 0, buys: 0 });
@@ -44,7 +41,7 @@ FE.module(function (FE) {
 
   // ---------------------------------------------------------------- numbers
   // Tuned so that layer 2 (the first crystal: grow the vessel to tier 2 and put it out) takes about ten minutes of play with
-  // no quests and no mini-games (they now open from buildings on layer 2). A simulation of perfect play gets there in about
+  // no quests and no mini-games. A simulation of perfect play gets there in about
   // 3 minutes while clicking and 9 minutes without a click.
   const TIER_COST = [1200, 50000, 2500000], MAX_T = 3, EXT_MIN = 2;              // what a vessel costs to grow; the lowest tier that can be extinguished
   const tierCost = t => t >= MAX_T ? null : TIER_COST[t];
@@ -54,9 +51,7 @@ FE.module(function (FE) {
     res:  { base: 12,   grow: 2.1,  show: 0 },       // momentum: each one raises how far momentum can multiply production
     gath: { base: 25,   grow: 1.24, show: 10 },      // +1 per second each
     harm: { base: 300,  grow: 3,    show: 150 },     // all production +50% each
-    eng:  { base: 1500, grow: 1.32, show: 700 },     // +30 per second each
-    ref:  { base: 6000, grow: 1.5,  show: 3000 },    // the refiner: turns the element into gems
-    cat:  { base: 9000, grow: 1.55, show: 3000, gems: true }   // the catalyst: turns gems back into much more of the element (shown once you hold a gem)
+    eng:  { base: 1500, grow: 1.32, show: 700 }      // +30 per second each
   };
   const BASE_RATE = 1;                              // the vessel itself makes this much per second, before multipliers
   // ---- momentum: every click adds `add`, it drains by `decay` a second, and full momentum multiplies production by 1 + cap.
@@ -66,29 +61,22 @@ FE.module(function (FE) {
   const MOM_CAP = 1.5, MOM_STEP = .1;
   // ---- what makes each element different ----
   //   fire   burns hot: clicks push momentum high, but it drains fast
-  //   water  flows: momentum drains slowly, and its catalyst pays more for every pearl
+  //   water  flows: momentum drains slowly
   //   earth  is steady: everything it makes is worth more, but momentum matters less
-  //   air    is quick: its builds are cheaper and its refiner works faster
+  //   air    is quick: its builds are cheaper
   const TRAITS = {
-    fire:  { add: .14, decay: .6,  cap: 1.5, prod: 1,    cost: 1,   ref: 1,   cat: 1,    text: 'Fire burns hot: clicks push momentum higher than any other element, but it drains fast.' },
-    water: { add: .06, decay: .25, cap: 1,   prod: 1,    cost: 1,   ref: 1,   cat: 1.35, text: 'Water flows: momentum drains slowly, and its catalyst pays more for every pearl.' },
-    earth: { add: .07, decay: .4,  cap: .7,  prod: 1.35, cost: 1,   ref: 1,   cat: 1,    text: 'Earth is steady: everything it makes is worth more, but momentum matters less.' },
-    air:   { add: .08, decay: .4,  cap: 1,   prod: 1,    cost: .85, ref: 1.4, cat: 1,    text: 'Air is quick: its builds are cheaper and its refiner works faster.' }
+    fire:  { add: .14, decay: .6,  cap: 1.5, prod: 1,    cost: 1,   text: 'Fire burns hot: clicks push momentum higher than any other element, but it drains fast.' },
+    water: { add: .06, decay: .25, cap: 1,   prod: 1,    cost: 1,   text: 'Water flows: momentum drains slowly.' },
+    earth: { add: .07, decay: .4,  cap: .7,  prod: 1.35, cost: 1,   text: 'Earth is steady: everything it makes is worth more, but momentum matters less.' },
+    air:   { add: .08, decay: .4,  cap: 1,   prod: 1,    cost: .85, text: 'Air is quick: its builds are cheaper.' }
   };
-  // ---- the conversion pair: a refiner takes `take` of the element a second (times its multiplier) and makes one gem for every
-  // `ratio`; a catalyst spends `use` gems a second (times the multiplier) and pays `ratio` x `gain` of the element for each one ----
-  // A refiner can only divert a share of what the element makes (REF_SHARE), never the stock you hold: so a refiner bought too early
-  // can slow you down, but can never stop you buying something else.
-  const REFINE = { take: 20, ratio: 10, use: 2, gain: 2.5 }, REF_SHARE = .5;
-  const GEM = { fire: 'cinders', water: 'pearls', air: 'zephyrs', earth: 'geodes' };
-
   // ---- fusing builds ----
   // Buy a build FUSE_N times and those purchases fuse into one enhanced variant worth FUSE_V base units (FUSE_N alone would be 8: the
   // extra is the reward for fusing). FUSE_N enhanced variants fuse again, up to LV_MAX. Fusing sets the base count back to zero, so the
   // base build is cheap to buy again: its price rises with the count in the current batch, and by CSTEP for every fusion made so far.
   // That way a build you neglect is always the cheapest way to grow, and no build ever stops mattering.
   const FUSE_N = 8, FUSE_V = 12, CSTEP = 2, LV_MAX = 3, HARM_STEP = .5;
-  const MODS = { prod: () => 1, click: () => 1, onClick() {}, onGain() {}, onBuy() {}, onFuse() {}, onGrow() {} };       // forestplay.js hooks in here
+  const MODS = { prod: () => 1, click: () => 1, onClick() {}, onGain() {}, onBuy() {}, onFuse() {}, onGrow() {} };       // audio.js hooks in here
   const lvE = (b, k) => { const n = fe(k).up[b]; return n[0] + n[1] * FUSE_V + n[2] * FUSE_V * FUSE_V + n[3] * FUSE_V * FUSE_V * FUSE_V; };   // the build as a number of base units
 
   // which elements are open on this layer: the one you started with, and every element whose nexus you own (buildings.js)
@@ -101,28 +89,19 @@ FE.module(function (FE) {
   const bm = k => (FE.bldMom ? FE.bldMom(k) : { cap: 0, slow: 1 });                  // rhythm drums on the building map: a higher cap, a slower drain
   const momCap = k => (MOM_CAP + MOM_STEP * lvE('res', k) + bm(k).cap) * TRAITS[k].cap;
   const momMult = k => k === F().cur ? 1 + mom * momCap(k) : 1;
-  // what multiplies an element's production: its vessel, harmony, its trait, the echo skill, quest rewards (MODS), buildings and
+  // what multiplies an element's production: its vessel, harmony, its trait, the echo skill, buildings and
   // their synergies (FE.bldMult, buildings.js), and momentum (only on the element you are looking at)
   const mult = k => Math.pow(FE.STAR_MULT, fe(k).tier) * (1 + HARM_STEP * lvE('harm', k)) * TRAITS[k].prod * (FE.has('prod') ? 2 : 1) * MODS.prod(k)
     * (FE.bldMult ? FE.bldMult(k) : 1) * momMult(k);
   const baseRate = k => BASE_RATE + lvE('gath', k) * FE.GATHER_RATE + lvE('eng', k) * FE.ENGINE_RATE;
   const rate = k => unlocked(k) ? baseRate(k) * mult(k) : 0;
-  // what the conversion pair does right now, per second: { take: element in, gems: gems made, use: gems spent, out: element made }
-  function flow(k) {
-    const e = fe(k), inc = rate(k), m = inc ? mult(k) : 0, T = TRAITS[k];
-    const take = Math.min(lvE('ref', k) * REFINE.take * T.ref * m, inc * REF_SHARE), use = lvE('cat', k) * REFINE.use * m;
-    return { take, gems: take / REFINE.ratio, use, out: use * REFINE.ratio * REFINE.gain * T.cat, e };
-  }
-  // the extra production that full momentum would add, per second (shown on the stores and read by forestplay.js)
+  // the extra production that full momentum would add, per second (shown on the stores)
   const clickGain = () => { const k = F().cur; return baseRate(k) * mult(k) / momMult(k) * momCap(k); };
   const upCost = b => Math.ceil(UPS[b].base * Math.pow(UPS[b].grow, fe().up[b][0]) * Math.pow(CSTEP, fe().fu[b]) * (b === 'gath' || b === 'eng' ? TRAITS[F().cur].cost : 1));
   const FNAMES = { gath: { air: ['draft', 'breeze', 'gust', 'gale'], water: ['trickle', 'brook', 'stream', 'river'], earth: ['digger', 'dig crew', 'burrow', 'deep warren'], fire: ['ember', 'ember bed', 'hearth', 'forge heart'] },
                    eng: { air: ['chimney', 'flue', 'wind tunnel', 'cyclone'], water: ['spring', 'waterwheel', 'millrace', 'reservoir'], earth: ['quarry', 'open pit', 'deep shaft', 'great mine'], fire: ['bellows', 'forge', 'furnace', 'blast furnace'] },
-                   ref: { air: ['condenser', 'cold coil', 'frost still', 'sky still'], water: ['still', 'pearl bed', 'oyster reef', 'pearl deep'], earth: ['smelter', 'crucible', 'geode kiln', 'deep forge'], fire: ['kiln', 'cinder pit', 'ash furnace', 'cinder engine'] },
-                   cat: { air: ['wind chime', 'chime tower', 'storm bell', 'tempest choir'], water: ['font', 'fountain', 'tide font', 'great font'], earth: ['geode press', 'stone mill', 'grinding hall', 'world press'], fire: ['crucible', 'flame altar', 'cinder heart', 'sun altar'] },
                    res: ['tending', 'practiced hand', 'steady craft', 'mastery'], harm: ['harmony', 'accord', 'communion', 'unity'] };
   const nm = (b, el, t) => b === 'res' || b === 'harm' ? FNAMES[b][t] : FNAMES[b][el][t];
-  const gemName = el => GEM[el];
   // add n base units of a build, fusing whatever is full; returns the level of the highest fusion made (0 = none)
   function addUnits(b, n) {
     const e = fe(), u = e.up[b]; let hi = 0;
@@ -590,16 +569,14 @@ FE.module(function (FE) {
     if (hi) { flash = Math.max(flash, .7); FE.toast(`Fused! ${FUSE_N} ${nm(b, el, hi - 1)} became one ${nm(b, el, hi)}, worth ${FUSE_V}× as much.`, 4200); }
     FE.save(); renderForest();
   }
-  // a gift: n free base units of a build on the current element (used by rewards); returns the fusion level reached
-  function gift(b, n) { const hi = addUnits(b, n); FE.save(); renderForest(); return hi; }
   function switchEl(id) {
     if (busy() || ex || id === F().cur || !IDS.includes(id) || !unlocked(id)) return;
     if (FE.onboard && !FE.onboard.open('tabs')) return;                              // the other elements are not introduced yet (onboard.js)
     F().cur = id; extArmed = 0; vt = fe().tier; floats.length = 0; P.length = 0; mom *= .5;
     FE.save(); renderForest();
   }
-  FE.forest = { state: F, gather, grow, buy, switchEl, extinguish, rate, clickGain, mods: MODS, gift, nm, lvE, tierCost, render: () => renderForest(), FUSE_N, FUSE_V, BUILDS,
-                mult, yieldOf, EXT_MIN, MAX_T, vname, verb, unlocked, home, sceneMode, place, UPS, extWord, gemName, TRAITS, flow,      // read by hover.js, onboard.js, worldmap.js, buildings.js and restore.js
+  FE.forest = { state: F, gather, grow, buy, switchEl, extinguish, rate, clickGain, mods: MODS, nm, lvE, tierCost, render: () => renderForest(), FUSE_N, FUSE_V, BUILDS,
+                mult, yieldOf, EXT_MIN, MAX_T, vname, verb, unlocked, home, sceneMode, place, UPS, extWord, TRAITS,      // read by hover.js, onboard.js, worldmap.js, buildings.js and restore.js
                 momentum: () => mom, momMult, stat,
                 busy: () => busy() || !!ex, burst: (el, n) => { for (let i = 0; i < n && P.length < 300; i++) P.push({ type: 'spark', col: FE.PAL[el].glow, x: VX + rand(-60, 60) * S0, y: VY + 10 * S0, vx: rand(-90, 90), vy: -rand(80, 220), g: 200, t: 0, life: rand(.6, 1.2), r: rand(1.5, 3.5) }); } };
 
@@ -662,8 +639,7 @@ FE.module(function (FE) {
       const row = $('fsrow-' + id); if (row.hidden === open) row.hidden = !open;
       txt($('fsn-' + id), FE.fmt(f.els[id].count)); row.classList.toggle('cur', on); $('fsm-' + id).hidden = !on;
     });
-    const fl = flow(el), gemLine = e.gems > 0 || lvE('ref', el) ? ` · ${FE.fmt(e.gems)} ${gemName(el)}` : '';
-    txt($('fsr-' + el), `+${FE.fmt(rate(el))}/s${gemLine}`); txt($('fsc-' + el), `momentum ×${momMult(el).toFixed(3)} (most: ×${(1 + momCap(el)).toFixed(2)})`);
+    txt($('fsr-' + el), `+${FE.fmt(rate(el))}/s`); txt($('fsc-' + el), `momentum ×${momMult(el).toFixed(3)} (most: ×${(1 + momCap(el)).toFixed(2)})`);
     txt($('fss-' + el), `${noun} · tier ${e.tier} · production ×${(mult(el)).toFixed(1)}`);
     txt($('fz-info'), cost == null ? `${noun} · tier ${e.tier}, as large as it gets` : `${noun}: ${FE.fmt(e.count)} / ${FE.fmt(cost)} ${el}`);
     $('fz-fill').style.width = (cost == null ? 100 : clamp(e.count / cost, 0, 1) * 100).toFixed(1) + '%';
@@ -673,15 +649,13 @@ FE.module(function (FE) {
     if (!xb.hidden) { const yc = yieldOf(e.tier); xb.disabled = busy() || !!ex; xb.classList.toggle('armed', !!armed); txt(xb, armed ? `click again: the vessel and all progress are lost` : `${extWord()} the ${noun}: +${yc} ${el} crystal${yc === 1 ? '' : 's'}`); }
     BUILDS.forEach(b => {                                                                      // builds
       const card = $('fz-up-' + b), u = UPS[b], c = upCost(b), key = el + '.' + b;
-      if ((e.count >= u.show && (!u.gems || e.gems > 0)) || f.seen[key]) f.seen[key] = true;
+      if (e.count >= u.show || f.seen[key]) f.seen[key] = true;
       card.hidden = !f.seen[key]; if (card.hidden) return;
       const [title, price, note] = card.children, n = e.up[b], E = lvE(b, el);
       let d;
       if (b === 'res') d = `full momentum multiplies ${el} by ${FE.fmt(MOM_STEP * TRAITS[el].cap)} more each (now up to ×${(1 + momCap(el)).toFixed(2)}). Click the vessel to build momentum; it drains when you stop`;
       else if (b === 'gath') d = `+${FE.GATHER_RATE}/s each (now +${FE.fmt(E * FE.GATHER_RATE * mult(el))}/s)`;
       else if (b === 'eng') d = `+${FE.ENGINE_RATE}/s each (now +${FE.fmt(E * FE.ENGINE_RATE * mult(el))}/s)`;
-      else if (b === 'ref') d = `diverts ${FE.fmt(REFINE.take * TRAITS[el].ref)} ${el} a second each (times your multiplier), but never more than ${REF_SHARE * 100}% of what ${el} makes, and turns every ${REFINE.ratio} into one ${gemName(el).replace(/s$/, '')}. Now: ${FE.fmt(fl.take)} ${el}/s into ${FE.fmt(fl.gems)} ${gemName(el)}/s`;
-      else if (b === 'cat') d = `spends ${REFINE.use} ${gemName(el)} a second each (times your multiplier) and pays ${FE.fmt(REFINE.ratio * REFINE.gain * TRAITS[el].cat)} ${el} for each one: ${FE.fmt(REFINE.gain * TRAITS[el].cat)}× what the refiner took. Now: up to ${FE.fmt(fl.out)} ${el}/s`;
       else d = `+${HARM_STEP * 100}% of all production each (now ×${FE.fmt(1 + HARM_STEP * E)})`;
       const owned = [3, 2, 1].filter(t => n[t]).map(t => `${n[t]}× ${nm(b, el, t)}`).join(', ');
       put(title, nm(b, el, 0) + (n[0] ? ` ×${n[0]}` : ''));
@@ -783,9 +757,6 @@ FE.module(function (FE) {
     IDS.forEach(k => {
       if (!unlocked(k)) return;
       const e = f.els[k], r = rate(k) * dt; e.count += r; made += r;
-      const fl = flow(k);                                                              // the refiner and the catalyst
-      if (fl.take > 0) { const take = Math.min(fl.take * dt, e.count); e.count -= take; e.gems += take / REFINE.ratio; }
-      if (fl.use > 0 && e.gems > 0) { const use = Math.min(fl.use * dt, e.gems); e.gems -= use; const out = use * REFINE.ratio * REFINE.gain * TRAITS[k].cat; e.count += out; made += out; }
     });
     MODS.onGain(made);
   }, 100);

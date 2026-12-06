@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Four Elements</title>
 <link rel="stylesheet" href="css/style.css">
-<link rel="stylesheet" href="css/space.css">   <!-- the dark theme, the quest panel and the chips under the goal line -->
+<link rel="stylesheet" href="css/space.css">   <!-- the dark theme and the panel in the middle of the screen -->
 <link rel="stylesheet" href="css/polish.css">   <!-- last: hover info, the slow start, the mini-map, one look for every layer -->
 </head>
 <body>
@@ -129,7 +129,7 @@
   </div>
 </div>
 
-<!-- the panel in the middle of the screen: quests, the mini-map, the win screen (panel.js) -->
+<!-- the panel in the middle of the screen: the mini-map, the echo exchange, the win screen (panel.js) -->
 <div class="modal" id="modal" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -144,15 +144,16 @@
 <script src="js/panel.js"></script>         <!-- the panel in the middle of the screen; before everything that opens it -->
 <script src="js/endgame.js"></script>      <!-- before ui.js -->
 <script src="js/ui.js"></script>
+<script src="js/exchange.js"></script>   <!-- layer 2: crystals into echoes; after ui.js and panel.js -->
 <script src="js/forest.js"></script>       <!-- ADD: after ui.js, before controls.js -->
-<script src="js/forestplay.js"></script>
 <script src="js/hover.js"></script>         <!-- hover info for every layer -->
 <script src="js/planet.js"></script>        <!-- the planet, drawn (world page and mini-map) -->
 <script src="js/worldmap.js"></script>      <!-- the mini-map; after planet.js and hover.js -->
 <script src="js/buildings.js"></script>     <!-- layer 2, left of the army: the building map; after worldmap.js -->
+<script src="js/blueprints.js"></script>    <!-- Echoes tab: the blueprints section (merging tier 3 buildings); after buildings.js -->
 <script src="js/restore.js"></script>       <!-- right of layer 1: the world page (restoration bar, planet, battlefields); after buildings.js -->
 <script src="js/onboard.js"></script>       <!-- the slow start; after hover.js and worldmap.js -->
-<script src="js/audio.js"></script>         <!-- after forestplay.js: it listens to the other files -->
+<script src="js/audio.js"></script>         <!-- after forest.js: it listens to the other files -->
 <script src="js/controls.js"></script>
 <script src="js/game.js"></script>
 </body>

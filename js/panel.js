@@ -1,6 +1,6 @@
-/* panel.js - the panel in the middle of the screen (#modal / #panel in game.html). The quests (forestplay.js), the mini-map
- * (worldmap.js) and the win screen (endgame.js) open it. While it is open (FE.modalOpen) nothing behind it hears the keyboard,
- * the wheel or a swipe. (This was the top of the old quests.js; the rest of that file belonged to the old star layer.) */
+/* panel.js - the panel in the middle of the screen (#modal / #panel in game.html). The mini-map (worldmap.js), the echo exchange (exchange.js)
+ * and the win screen (endgame.js) open it. While it is open (FE.modalOpen) nothing behind it hears the keyboard,
+ * the wheel or a swipe. */
 FE.module(function (FE) {
   const $ = FE.$;
 
@@ -33,8 +33,10 @@ FE.module(function (FE) {
   addEventListener('keydown', e => {
     if (!FE.panel || FE.settingsOpen) return;                                   // the settings dialog (audio.js) sits on top and takes its own keys
     if (e.key === 'Escape') { e.stopPropagation(); FE.closePanel(); return; }
+    if (e.target.closest && e.target.closest('input')) return;                  // typing in a box of the panel: the box hears it (see below)
     if (e.key !== 'Tab' && e.key !== 'Enter') e.stopPropagation();
   }, true);
+  $('panel').addEventListener('keydown', e => { if (e.key !== 'Escape') e.stopPropagation(); });   // ...and nothing behind the panel does
   addEventListener('wheel', e => { if (FE.panel) e.stopPropagation(); }, true);
   addEventListener('touchstart', e => { if (FE.panel) e.stopPropagation(); }, true);
 });

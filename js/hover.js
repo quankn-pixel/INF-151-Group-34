@@ -7,7 +7,7 @@
  *   data-tip="..."                            plain text in the HTML
  * A build card with no info of its own shows its .card-note (the note is hidden on the card by polish.css). side is where the box goes: 'top' (default), 'bottom', 'left' or 'right'; it flips when
  * there is no room. While the box is open its text is refreshed, so the numbers in it stay true.
- * Load after forestplay.js. */
+ * Load after forest.js. */
 FE.module(function (FE) {
   const $ = FE.$, IDS = FE.ELEMENTS.map(e => e.id);
   const box = document.createElement('div');
@@ -114,10 +114,8 @@ FE.module(function (FE) {
     IDS.forEach(id => {
       const info = cur => {
         const e = F().els[id], on = F().cur === id;
-        const fl = FOR.flow(id);
         return `<b>${id} ${kbd(key(id))}</b>${FOR.vname(id, e.tier)}, tier ${e.tier} of ${FOR.MAX_T}<br>${fmt(e.count)} held · +${fmt(FOR.rate(id))}/s`
           + (on ? `<br>momentum ×${FOR.momMult(id).toFixed(2)}: click the vessel to raise it` : '') + `<br>production ×${FOR.mult(id).toFixed(1)}`
-          + (e.gems > 0 || fl.take > 0 ? `<br>${fmt(e.gems)} ${FOR.gemName(id)} · refiners +${fmt(fl.gems)}/s · catalysts +${fmt(fl.out)} ${id}/s` : '')
           + `<br><span class="t-dim">${FOR.TRAITS[id].text}</span>`
           + (cur && !on ? `<br><span class="t-dim">Click, or press ${kbd(key(id))}, to go to this element.</span>` : '');
       };
@@ -137,18 +135,6 @@ FE.module(function (FE) {
         + (e.tier < FOR.MAX_T ? `A tier ${FOR.MAX_T} vessel gives ${FOR.yieldOf(FOR.MAX_T)} crystals.<br>` : '')
         + '<span class="t-dim">Crystals make units on layer 2. Click two times to confirm.</span>';
     });
-    FE.tip($('fp-qb'), '<b>Quests</b>Tasks with a time limit. Finish one for a reward. Fail it and you pay the price that the quest shows.', 'bottom');
-    FE.tip($('fp-chips'), (el, t) => {
-      const c = t.closest && t.closest('.chip'); if (!c) return '';
-      const x = c.textContent;
-      if (x.startsWith('quest')) return '<b>Active quest</b>The time that is left. Open Quests to see the task, the reward and the price of failure.';
-      if (x.startsWith('warm spell')) return '<b>Warm spell</b>A reward. All forest production is multiplied until the time runs out.';
-      if (x.startsWith('echo')) return '<b>Echo</b>A reward. Each of these clicks builds six times the momentum.';
-      if (x.startsWith('frost')) return '<b>Frost</b>The price of a failed quest. All forest production is ×0.4 until the time runs out.';
-      if (x.startsWith('damp')) return '<b>Damp wood</b>The price of a failed quest. Each click builds a quarter of the usual momentum until the time runs out.';
-      if (x.includes('wisp')) return '<b>Wisps</b>Lights that drift across the forest. Click one for a burst of its element. They fade after a short time.';
-      return '';
-    }, 'bottom');
     FE.tip($('fz-up'), '<b>Layer 2: the army</b>Crystals become units there. You can also scroll up or press the up arrow.', 'bottom');
   }
 
