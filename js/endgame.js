@@ -1,10 +1,10 @@
 /* endgame.js - the story's spine. The player's goal is to take the whole surface back from what holds the dead planet.
  * Nothing cosmic is left in the game (no stars, no galaxy, no core to choose): the battles of layer 2 are the road.
  *   Breach the Surface   cleared -> the vessel scene moves from the cave to the dark forest on the surface (forest.js sceneMode)
- *   Settlement           cleared -> the last 20% of the restoration bar unlocks (restore.js won())
- *   the last map         cleared -> the story ends: a few lines of story, then the win screen (the last entry of FE.MAPS)
+ *   the last map         cleared -> the story ends: a few lines of story, then the win screen (the last entry of FE.MAPS,
+ *                        The Core). It also restores the world (restore.js), whatever the restoration tiers show.
  * State: FE.state.core = { got, ended, victory }, kept in step with FE.state.cleared:
- *   got = the surface is won, victory = the settlement is taken (the last 20% opens), ended = the last map is cleared.
+ *   got = the surface is won, victory = the settlement is taken, ended = the last map is cleared.
  * Merged from Jerry's build (the story spine) and henry/gold-master (the win screen). Load after combat.js and before ui.js. */
 FE.module(function (FE) {
   const $ = FE.$;
@@ -43,7 +43,8 @@ background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140
     if ((C().ended && !again) || $('eg-end')) return;
     if (!C().ended) { C().ended = true; C().endedAt = Date.now(); C().endPlayed = FE.state.played; FE.save(); }
     // TODO(group): Jerry's lines were written for "The Primordial" as the last fight; the last map is now LAST().name
-    const lines = [`${LAST().name} falls.`, 'The old thing that held this ground lies still, and the wind moves for the first time since the planet died.', 'The land is yours to restore.'];
+    const lines = LAST().core ? ['The army reaches the heart of the world.', 'Every speck pours itself into the core, and the elements wake together: water, earth, air and fire.', 'The world is restored.']
+      : [`${LAST().name} falls.`, 'The old thing that held this ground lies still, and the wind moves for the first time since the planet died.', 'The land is yours to restore.'];
     const gol = (FE.state.cores || []).filter(c => c.el).length, pt = FE.primType ? FE.primType() : null;
     const big = [gol ? `${gol} golem${gol === 1 ? '' : 's'}` : '', pt ? pt.name : ''].filter(Boolean).join(' · ');
     const stats = [
@@ -66,7 +67,8 @@ background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140
     card.appendChild(dl);
     const btns = FE.h('div', 'end-btns'); card.appendChild(btns);
     card.appendChild(FE.h('p', 'end-thanks', 'Thank you for playing Four Elements.'));
-    const close = () => { removeEventListener('keydown', keys, true); d.remove(); FE.render(); };
+    const wasModal = FE.modalOpen; FE.modalOpen = true;                              // the layers behind ignore the keys while it is up
+    const close = () => { removeEventListener('keydown', keys, true); d.remove(); FE.modalOpen = wasModal; FE.render(); };
     const btn = (label, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (cls) b.className = cls; b.addEventListener('click', fn); btns.appendChild(b); return b; };
     function mainButtons() {
       btns.textContent = '';

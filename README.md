@@ -35,24 +35,57 @@ Or open `index.html` in a browser. No build step and no server needed.
      Healing Spring and Rhythm Drum (water), the Resonance Totem (earth), and the Great Foundry and War Banner (fire). Each
      building has its own synergy, and a synergy only works when the buildings touch (they share an edge; a corner is not
      enough). Two nexuses that touch both make more essence (Confluence).
-   - **Right of layer 1: the restoration** (the glowing planet in the top right of layer 1, or the right arrow). The bar fills slowly as each element
-     progresses, at most 20% per element. The last 20% opens when the Settlement is taken. The planet comes alive with the
-     elements.
-3. **Combat.** Units fight on their own. The maps are Breach the Surface, The Surface 1/3 to 3/3, Outpost, then placeholder maps (Dead Winds, Desolate Seas, Shattered Mountains,
-   Extinct Caldera, The Golem, Settlement, The Shoreline, The Army, The City, The Mountain Pass, The Temple, Wrath of the Dread Gods,
-   Awaken the Primordial and The Last Bastion). On a map with nothing to fight, your units simply walk to the right wall.
+   - **Right of layer 1: the world** (click the planet in the top right corner of layer 1, or press the right arrow). The world is restored in five tiers,
+     one after the other: 1 Structures (grow a vessel to tier 1, then tier 2; extinguish it for a crystal), 2 Combat (the
+     Outpost, then The Golem; research a golem), 3 Buildings (25% per nexus; buildings add 1-5% between nexuses; a level 3
+     nexus opens Tier 4), 4 Combat (The City, Awaken the Primordial; research a primordial) and 5 Goals (four placeholder
+     goals, 20% each, in any order). The bar shows the current tier and its milestones, the line under it says what to do
+     next, and the tiers and milestones have tooltips. Nexus upgrades open at Tier 3.
+     Under it is the whole planet: scorched and cracked at first, it heals as battlefields are won. An element comes to the
+     living land once it has given a crystal, and the next visit shows it filling the world. Every battle has a place on the
+     planet (a dot; a square for a stronghold; a diamond for a boss; the canyon of the Mountain Pass, up to the Temple),
+     joined by a dotted route as far as the next battle, which glows gold. Desolate Seas lies in the deepest basin (a sea once
+     water returns), The Shoreline on its edge, Extinct Caldera in a crater on the highest peak. Drag the planet to turn it.
+     The list on the right names every battlefield; point at one and the planet turns it to the front (The Core lights up
+     as a sphere inside the planet instead).
+3. **Combat.** Units fight on their own. The maps, in order: Breach the Surface, The Surface 1/3 to 3/3, Outpost, the four
+   crossings, The Golem, Settlement, The Shoreline, The Army, The City, the canyon maps, Awaken the Primordial, The Last Bastion,
+   the four restored crossings, Xeros the Sun-Eater and The Core. On a map with nothing to fight, your units simply walk to the right wall.
+   - **The crossings** (Dead Winds, Desolate Seas, Shattered Mountains, Extinct Caldera; `crossings.js`): no enemies. The army
+     comes in from an edge and follows a winding path to its end, where it stands in a ring, one arc per element. The first
+     crossing of each gives 20 crystals' worth of its element (60 Specks of Air, or 20 of water, earth or fire), which forms
+     inside the ring and comes home with the army. After The Last Bastion the same four come back alive (Living Winds,
+     Returning Seas, Mended Mountains, The Caldera), with no reward.
+   - **The Golem:** four corrupted golems, one per element (earth slams, fire throws fireballs, air jabs, water heals the others).
+   - **The Shoreline:** a narrow way that widens to the shore; knights (armoured: every hit loses 1) before a fortified wall,
+     archers and cannons behind it, the sea at the edge. **The Army:** no wall, an army across the whole right side.
+     **The City:** a fortified wall and longbows (two arrows at a time, further and faster). **The Last Bastion:** the City,
+     bigger, with a large army in front.
+   - **Awaken the Primordial:** a corrupted primordial that changes form every 8 s (Crag Brawler, Ember Crown, Twister, Orb Salvo).
+   - **Xeros the Sun-Eater:** the boss. Its corona burns everything next to it, a flare sweeps a wide cone toward the army, and
+     falling suns land on random units (golems too). Meant to fall to a primordial, three golems and 100-200 units.
+   - **The Core:** two walls of crust and one of invader magic; then every unit goes into the heart of the world, and the
+     ending plays.
+   - **The Mountain Pass:** a canyon about ten units wide. Units come in waves of at most ten, but faster. A storm temple on
+     the cliff (it cannot be reached) strikes the pass with lightning. A wall with archers, mages and a cannon holds the mouth.
+   - **The Temple:** a huge runic wall. While units stand in front of it, it pulses every 4 s for 1, 4, 9, 16... damage
+     (the count starts again after a whole pulse with nobody there).
+   - **Wrath of the Dread Gods:** the same canyon, the other way. A seal at the far end takes no damage: it breaks when 100
+     units have reached it (a golem or the primordial counts as 10). A unit that reaches it is safe and comes home, even if
+     the battle is lost. The ghost of Xeros the Sun-Starved throws dark spears at golems (20 to the first thing hit, 10 to
+     everything behind) and blight circles on the small units (3-4 damage after a short warning). Stone endures; the rest
+     needs healing or a shield.
    Every battle opens with a travel intro: the map's story is written out while your army travels there (click to
    continue, Escape to skip). Maps without a written story show `<placeholder>`. The Golem gives a golem core and Awaken
    the Primordial opens the primordials. Units that die are lost, but they leave echoes for the skill tree.
-4. **The end.** Taking the Settlement opens the last 20% of the restoration bar. Clearing the last map (The Last
-   Bastion) ends the story: a few lines of story, then the win screen. There is no star core, galaxy or star path.
+4. **The end.** Clearing the last map (The Core) restores the world, whatever the restoration tiers show, and ends the story: a few lines of story, then the win screen.
 
 A new game starts with only the vessel on screen. The other parts come in one at a time, each with a short hint. Put the
-pointer on a build, a store, a tab or a button to read what it does. The round map in the top left corner shows the
-broken world.
+pointer on a build, a store, a tab or a button to read what it does. The planet in the top right corner of layer 1 is a small view of
+the world; its ring shows the five tiers of restoration.
 
 Keys: `a`, `w`, `e`, `f` build momentum on the element you are on, or switch to another open element. Up and down arrows
-move between layer 1 and the army; left and right arrows move between the buildings, the army and the restoration page.
+move between layer 1 and the army; left and right arrows move between the building map, layer 1 and the world page.
 Progress saves to the browser automatically.
 
 The footer has **settings.**: music and sound on/off with volume sliders, text size, hints on/off, and restart.
@@ -75,12 +108,13 @@ old saves.
 - `js/cutscene.js`: the intro story shown to new players (edit `SCENES` to change it)
 - `game.html`: the game
 - `js/`: game code. `config.js` holds most tuning numbers and text. `forest.js` is layer 1, `army.js` and `tree.js`
-  are layer 2, `combat.js` is the battlefield and the travel intro, `bigunits.js` draws the golems and primordials in battle, `endgame.js` is the story spine and the ending, `audio.js` is sound,
-  music and the settings dialog. `buildings.js` is the building map (left of layer 1; the buildings and their synergies are `TYPES`, `SYN` and `rule()`), `restore.js` is the restoration bar and planet (right of the
-  army), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`
-  to change what appears when, and the hints), `worldmap.js` is the mini-map (it reads `FE.MAPS`, so a new map gets
-  its own piece).
-- `js/panel.js`: the panel in the middle of the screen (quests, the mini-map, the win screen).
+  are layer 2, `combat.js` is the battlefield and the travel intro (canyons: `map.canyon`, `spawnCap`, `spawnGap`; cliff enemies: `scenery` in `FE.ENEMIES`; wall `pulse`, `seal`, `towers`, `crust`; crossings: `map.cross`; the boss: `boss`; corrupted big units: `corrupt`; The Core: `map.core`), `crossings.js` holds the four crossings' shapes, paths and art, `bigunits.js` draws the golems and primordials in battle, `endgame.js` is the story spine and the ending, `audio.js` is sound,
+  music and the settings dialog. `buildings.js` is the building map (left of layer 1; the buildings and their synergies are `TYPES`, `SYN` and `rule()`), `restore.js` is the world page (right of
+  layer 1: the restoration bar, the planet and the list of battlefields), `planet.js` draws the planet for the world page
+  and the mini-map (WebGL 2, with a slower CPU fallback; `game.html?cpu` tests the fallback), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`
+  to change what appears when, and the hints), `worldmap.js` is the mini-map (the places of the battles are in `planet.js`
+  places(); a map added later gets a place just after the one before it).
+- `js/panel.js`: the panel in the middle of the screen (the quests and the combat panels).
 - `css/style.css`, `css/space.css`: styles. `css/polish.css` is loaded last: hover info, hints, the mini-map, and the
   shared look of panels and buttons on every layer.
 - `audio/`: music and sound effects

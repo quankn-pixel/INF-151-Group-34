@@ -75,7 +75,7 @@ FE.module(function (FE) {
   // ---- tier 3: primordials. You only ever have one. Each type is opened by its skill once Awaken the Primordial is beaten.
   // Awakening is free; you can release it and awaken another type, but the respawn timer stays (state.prim).
   // every = seconds between attacks, from the animation: Crag Brawler jabs four times in 2.4 s, Ember Crown throws five fireballs
-  // in 3.6 s, Twister charges for 4.2 s, Orb Salvo fires six orbs in 3.8 s.
+  // in 3.6 s, Twister charges for 4.2 s, Orb Salvo fires a burst of six orbs (burst, gap s apart) every 3.8 s.
   FE.PRIM = { size: 5.2, respawn: 900, dust: 1000, speed: .7 };
   FE.PRIMS = [
     { id: 'earth', name: 'Crag Brawler', hp: 10000, atk: 200,  every: .6,  reach: 1.6, move: 'alternating jabs',
@@ -84,8 +84,8 @@ FE.module(function (FE) {
       blurb: 'A living sun with a spinning corona. It flings *fireballs* of 400 from its halo.' },
     { id: 'air',   name: 'Twister',      hp: 4000,  atk: 1000, every: 4.2, range: 24, speedAura: 1.2, move: 'a tornado',
       blurb: 'Winds whip up as it charges, then a *tornado* of 1000 crosses the field. All units move 20% faster.' },
-    { id: 'water', name: 'Orb Salvo',    hp: 5000,  atk: 200,  every: .633, range: 20, hpAura: 2, move: 'water orbs',
-      blurb: 'A rippling liquid shell with trailing tendrils. It fires *orbs* of 200. All units have double health.' }
+    { id: 'water', name: 'Orb Salvo',    hp: 5000,  atk: 200,  every: 3.8, burst: 6, gap: .09, range: 20, hpAura: 2, move: 'bursts of water orbs',
+      blurb: 'A rippling liquid shell with trailing tendrils. It fires a *burst of six orbs* of 200, then grows them back. All units have double health.' }
   ];
   const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   // "Swarm your enemies. One crystal makes *three* specks of air, instead of one." (only said of a unit that makes more than one)
@@ -125,8 +125,6 @@ FE.module(function (FE) {
     brute:   { r: 2.3, hp: 10, atk: 1, every: 1, reach: 1.2, aggro: 9,  speed: 5, weapon: 'club' },
     stick:   { r: 1.4, hp: 4,  atk: 1, every: 1, reach: .9,  aggro: 9,  speed: 7, weapon: 'stick' },
     mage:    { r: 1.5, hp: 4,  atk: 2, every: 3, range: 20,  aggro: 20, speed: 0, ranged: true },
-    // The Primordial: the ancient thing that has held this planet since it died. One huge, slow, hard-hitting body.
-    primordial: { r: 9, hp: 1500, atk: 12, every: 2.5, reach: 3, aggro: 40, speed: 2, weapon: 'club' },
     giant:   { r: 4.4, hp: 100, atk: 4, every: 2, reach: 2,  aggro: 12, speed: 3, weapon: 'club' },
     // placeholder bosses: the golem is twice as big as the giant (500 health, 10 damage), the primordial twice as big again (10,000 health, 100 damage)
     golem:   { r: 8.8, hp: 500, atk: 10, every: 2, reach: 4, aggro: 24, speed: 3, weapon: 'club' },
@@ -138,7 +136,36 @@ FE.module(function (FE) {
     // first), aimed at where that unit is right then, with a little spread. The arrow flies dead straight at arrowSpeed, over
     // walls, and hits the first unit it touches, so it can miss (or hit someone else).
     archer:  { r: 1.2, hp: 1, atk: 1, every: 2, range: 30, aggro: 30, speed: 0, ranged: true, archer: true, arrowSpeed: 30, spread: .05 },
-    cannon:  { r: 2.2, hp: 10, atk: 10, every: 5, range: 34, aggro: 34, speed: 0, ranged: true, cannon: true, turn: 2.2 }   // turn: radians per second it can swing round to a new target
+    cannon:  { r: 2.2, hp: 10, atk: 10, every: 5, range: 34, aggro: 34, speed: 0, ranged: true, cannon: true, turn: 2.2 },   // turn: radians per second it can swing round to a new target
+    // The knight: a sword and a shield. Its armour takes `armor` from every hit (at least half a point always gets through), so
+    // a swarm of weak hits does little and a few strong ones do a lot. The longbow is an archer that looses `volley` arrows.
+    knight:  { r: 1.9, hp: 30, atk: 3, every: 1.1, reach: 1.1, aggro: 14, speed: 5, weapon: 'sword', shield: true, armor: 1 },
+    longbow: { r: 1.3, hp: 3, atk: 2, every: 1.6, range: 38, aggro: 38, speed: 0, ranged: true, archer: true, arrowSpeed: 38, spread: .04, volley: 2, elite: true },
+    // Corrupted golems (The Golem) and the corrupted primordial (Awaken the Primordial): the player's own big units, turned. Each
+    // map entry gives `el`; forms[el] says how that one fights (combat.js corruptAct). The primordial changes form every `shift` s.
+    cgolem: { r: 2.4, hp: 150, speed: 3.5, aggro: 22, corrupt: 'golem', forms: {
+      earth: { kind: 'slam', reach: 1.4, radius: 2.5, dmg: 2, every: 2.6 },
+      fire:  { kind: 'fireball', reach: 16, dmg: 3, splash: 1.5, every: 3 },
+      air:   { kind: 'jab', reach: 1.2, dmg: 1, every: .6 },
+      water: { kind: 'heal', heal: 15, radius: 12, every: 3 } } },
+    cprim: { r: 6.5, hp: 2400, speed: 2.2, aggro: 60, corrupt: 'prim', shift: 8, forms: {
+      earth: { kind: 'slam', reach: 1.8, radius: 3, dmg: 3, every: 1.4 },
+      fire:  { kind: 'fireball', reach: 22, dmg: 5, splash: 1.8, every: 1.6 },
+      air:   { kind: 'tornado', reach: 24, dmg: 6, width: 1.4, every: 3.5 },
+      water: { kind: 'orbs', reach: 20, dmg: 3, n: 6, every: 3.8 } } },
+    // Xeros the Sun-Eater (the boss before The Core): it never moves. corona: every `every` s, `dmg` to everything within `reach`
+    // of its body. flare: a cone (half-angle arc, radians) toward the army, `range` long, after `warn` s. meteor: n falling suns
+    // on random units (radius r), after `warn` s; they hit golems and the primordial too.
+    sunEater: { r: 9, hp: 12000, speed: 0, boss: true, corona: { every: 3.5, reach: 5, dmg: 3 }, flare: { every: 6, range: 24, arc: .6, dmg: 4, warn: 1.1 },
+                meteor: { every: 8, n: 4, r: 3.2, dmg: 10, warn: 1.3 } },
+    // Scenery: things on the cliffs of a canyon map. They cannot be reached or hit, are never a target and do not count for the
+    // win (combat.js sceneryAct). The storm temple strikes a random unit with lightning every `every` seconds (atk, and half
+    // of it to anything within `splash`). Xeros throws a dark spear at a random golem or primordial every spearEvery seconds
+    // (spearFirst to the first thing it meets, spearBehind to everything behind it), and every blightEvery seconds marks a
+    // circle (blightR) on the small units that lands blightWarn seconds later for 3 or 4 damage.
+    stormTemple: { r: 3, hp: 1, scenery: true, storm: true, atk: 2, every: 1.5, splash: 1.5 },
+    rubble:      { r: 3, hp: 1, scenery: true, rubble: true },
+    xeros:       { r: 4.5, hp: 1, scenery: true, ghost: true, spearEvery: 2.6, spearFirst: 20, spearBehind: 10, blightEvery: 1.4, blightR: 4.5, blightWarn: .8 }
   };
 
   // A map is a list of enemies. Everything is placed from the middle of the map's height. For walls, at = where the wall stands
@@ -149,6 +176,9 @@ FE.module(function (FE) {
   // that died stays dead, and enemies that are still alive come back at full health.
   // Three sizes: the small maps (60 x 33.6, as Outpost), Settlement size (72 x 40.32, 20% bigger) and the big maps (86.4 x 48.384, another 20% bigger).
   const SMALL = { width: 60, height: 33.6, bow: 3.1 }, MID = { width: 72, height: 40.32, bow: 3.72 }, BIG = { width: 86.4, height: 48.384, bow: 4.464 };
+  // the canyon of the Mountain Pass (a big map): it winds about 11 units wide, then opens out to the whole height at x 61-64
+  const CROSSING = { width: 86.4, height: 46.25, bow: 4.46, enemies: [], spawnCap: 8, spawnGap: .25, walk: 2, reward: true };
+  const PASS = [[0, 18.5, 30], [9, 14.5, 26], [19, 12.5, 24], [29, 16.5, 28], [39, 21, 32.5], [48, 18.5, 30], [55, 17.5, 29.5], [58, 13, 34.5], [61, 4, 44.5], [64, 0, 48.384], [86.4, 0, 48.384]];
   // the wall of the Settlement-style maps: a thick wall that curves away from your units, with a flag
   const bigWall = (hp, thick, extra) => Object.assign({ type: 'wall', at: .78, hp, thick, curve: 'right', flag: true, labelGap: +(.5 + thick * .4).toFixed(1) }, extra);
   FE.MAPS = [
@@ -186,12 +216,23 @@ FE.module(function (FE) {
       ], placeholder: true, reward: true },
 
     // ---- placeholder maps: the first four are Outpost-sized and empty (the army just walks to the right wall) ----
-    Object.assign({ id: 'deadwinds', name: 'Dead Winds', title: 'Dead Winds Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
-    Object.assign({ id: 'desolateseas', name: 'Desolate Seas', title: 'Desolate Seas Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
-    Object.assign({ id: 'shatteredmountains', name: 'Shattered Mountains', title: 'Shattered Mountains Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
-    Object.assign({ id: 'extinctcaldera', name: 'Extinct Caldera', title: 'Extinct Caldera Crossed', enemies: [], placeholder: true, reward: true }, SMALL),
+    // ---- the four crossings (crossings.js): no enemies. The army follows a winding path from the edge and gathers at its end;
+    // the first crossing gives 20 crystals' worth of the map's element. cross: the crossing's picture and path. walk: how much
+    // faster than in battle the army moves. spawnCap / spawnGap: the column that walks the path is narrow.
+    Object.assign({ id: 'deadwinds', name: 'Dead Winds', title: 'Dead Winds Crossed', cross: 'deadwinds',
+      intro: ['Nothing grows on the plateau. The wind that scoured it has nowhere left to go, and it waits in the still eye at the top of the slope. Climb to it, and it will remember what it was.', 'Dead Winds'] }, CROSSING),
+    Object.assign({ id: 'desolateseas', name: 'Desolate Seas', title: 'Desolate Seas Crossed', cross: 'desolateseas',
+      intro: ['The seas are gone. Salt, wrecks and the bones of things too large to name lie where the water was. Far to the west, one tide pool still holds on.', 'Desolate Seas'] }, CROSSING),
+    Object.assign({ id: 'shatteredmountains', name: 'Shattered Mountains', title: 'Shattered Mountains Crossed', cross: 'shatteredmountains',
+      intro: ['The mountains broke when the world did. Their pieces still drift over the chasm, waiting for something heavy enough to hold them together.', 'Shattered Mountains'] }, CROSSING),
+    Object.assign({ id: 'extinctcaldera', name: 'Extinct Caldera', title: 'Extinct Caldera Crossed', cross: 'extinctcaldera',
+      intro: ['The caldera went cold long ago. Ash still falls, and at the very bottom one ember has refused to go out.', 'Extinct Caldera'] }, CROSSING),
     // Settlement size, with one huge golem (twice the giant's size) near the middle
-    Object.assign({ id: 'golem', name: 'The Golem', title: 'Golem Felled', enemies: [{ type: 'golem', x: .5, dy: 0 }], placeholder: true, reward: true, gives: 'core' }, MID),
+    // The Golem: four corrupted golems, one of each element (the water one mends the others). The first clear gives a golem core.
+    Object.assign({ id: 'golem', name: 'The Golem', title: 'Corrupted Golems Felled', gives: 'core',
+      intro: ['The invaders found the old guardians of the world and turned them. Four golems, one of each element, wait for you, their cores clouded with violet. Break them, and one core may yet be cleansed.', 'The Golem'],
+      enemies: [{ type: 'cgolem', el: 'earth', x: .56, dy: 0 }, { type: 'cgolem', el: 'air', x: .62, dy: 9 }, { type: 'cgolem', el: 'fire', x: .74, dy: -8 }, { type: 'cgolem', el: 'water', x: .82, dy: 4 }],
+      reward: true }, MID),
 
     // 20% bigger than Outpost. Same layout as Outpost, but the wall is a bit further forward, thicker again and has 1000 health.
     // Behind it: five archers in a column and two cannons further back.
@@ -202,23 +243,101 @@ FE.module(function (FE) {
         { type: 'archer', x: .865, dy: 6.5 }, { type: 'archer', x: .865, dy: 13 },
         { type: 'cannon', x: .955, dy: -7 }, { type: 'cannon', x: .955, dy: 7 }
       ], placeholder: true, reward: true },
-    Object.assign({ id: 'shoreline', name: 'The Shoreline', title: 'Shoreline Taken', enemies: [bigWall(1000, 3.5)], placeholder: true, reward: true }, MID),
-    Object.assign({ id: 'army', name: 'The Army', title: 'Army Routed', enemies: [], placeholder: true, reward: true }, MID),
-    // Settlement's layout with an even thicker wall (5,000 health) and twice as many units: ten archers in two columns, four cannons
+    // The Shoreline: a narrow way that widens toward the shore, then a stronghold: a row of knights before a fortified wall,
+    // archers and cannons behind it, and the sea at the right edge.
+    Object.assign({ id: 'shoreline', name: 'The Shoreline', title: 'Shoreline Taken', sea: true, spawnGap: .25,
+      canyon: [[0, 20, 28.4], [20, 17, 31.4], [38, 8, 40.4], [50, 0, 48.384], [86.4, 0, 48.384]],
+      enemies: [
+        { type: 'wall', at: .78, hp: 1500, thick: 3.5, curve: 'right', flag: true, towers: 3, labelGap: 1.9 },
+        { type: 'knight', x: 0.68, dy: -18 }, { type: 'knight', x: 0.68, dy: -12 }, { type: 'knight', x: 0.68, dy: -6 }, { type: 'knight', x: 0.68, dy: 0 }, { type: 'knight', x: 0.68, dy: 6 }, { type: 'knight', x: 0.68, dy: 12 }, { type: 'knight', x: 0.68, dy: 18 },
+        { type: 'archer', x: 0.85, dy: -16 }, { type: 'archer', x: 0.85, dy: -8 }, { type: 'archer', x: 0.85, dy: 0 }, { type: 'archer', x: 0.85, dy: 8 }, { type: 'archer', x: 0.85, dy: 16 },
+        { type: 'cannon', x: .92, dy: -9 }, { type: 'cannon', x: .92, dy: 9 }
+      ], reward: true }, BIG),
+    // The Army: no stronghold, just an army drawn up across the whole right side: stick fighters, brutes, knights, archers, mages.
+    Object.assign({ id: 'army', name: 'The Army', title: 'Army Routed',
+      enemies: [
+        { type: 'stick', x: 0.6, dy: -20 }, { type: 'stick', x: 0.6, dy: -15 }, { type: 'stick', x: 0.6, dy: -10 }, { type: 'stick', x: 0.6, dy: -5 }, { type: 'stick', x: 0.6, dy: 0 }, { type: 'stick', x: 0.6, dy: 5 }, { type: 'stick', x: 0.6, dy: 10 }, { type: 'stick', x: 0.6, dy: 15 }, { type: 'stick', x: 0.6, dy: 20 },
+        { type: 'brute', x: 0.66, dy: -18 }, { type: 'brute', x: 0.66, dy: -12 }, { type: 'brute', x: 0.66, dy: -6 }, { type: 'brute', x: 0.66, dy: 0 }, { type: 'brute', x: 0.66, dy: 6 }, { type: 'brute', x: 0.66, dy: 12 }, { type: 'brute', x: 0.66, dy: 18 },
+        { type: 'knight', x: 0.72, dy: -19.5 }, { type: 'knight', x: 0.72, dy: -13 }, { type: 'knight', x: 0.72, dy: -6.5 }, { type: 'knight', x: 0.72, dy: 0 }, { type: 'knight', x: 0.72, dy: 6.5 }, { type: 'knight', x: 0.72, dy: 13 }, { type: 'knight', x: 0.72, dy: 19.5 },
+        { type: 'archer', x: 0.8, dy: -20 }, { type: 'archer', x: 0.8, dy: -15 }, { type: 'archer', x: 0.8, dy: -10 }, { type: 'archer', x: 0.8, dy: -5 }, { type: 'archer', x: 0.8, dy: 0 }, { type: 'archer', x: 0.8, dy: 5 }, { type: 'archer', x: 0.8, dy: 10 }, { type: 'archer', x: 0.8, dy: 15 }, { type: 'archer', x: 0.8, dy: 20 },
+        { type: 'mage', x: 0.88, dy: -16 }, { type: 'mage', x: 0.88, dy: -8 }, { type: 'mage', x: 0.88, dy: 0 }, { type: 'mage', x: 0.88, dy: 8 }, { type: 'mage', x: 0.88, dy: 16 }
+      ], reward: true }, BIG),
+    // The City: Settlement's layout with a fortified wall (5,000 health, towers and battlements), ten longbows in two columns
+    // (two arrows at a time, further and faster than archers) and four cannons
     Object.assign({ id: 'city', name: 'The City', title: 'City Taken',
       enemies: [
-        bigWall(5000, 4.5),
-        { type: 'archer', x: .85, dy: -13 }, { type: 'archer', x: .85, dy: -6.5 }, { type: 'archer', x: .85, dy: 0 }, { type: 'archer', x: .85, dy: 6.5 }, { type: 'archer', x: .85, dy: 13 },
-        { type: 'archer', x: .9, dy: -13 }, { type: 'archer', x: .9, dy: -6.5 }, { type: 'archer', x: .9, dy: 0 }, { type: 'archer', x: .9, dy: 6.5 }, { type: 'archer', x: .9, dy: 13 },
+        bigWall(5000, 4.5, { towers: 3 }),
+        { type: 'longbow', x: 0.85, dy: -13 }, { type: 'longbow', x: 0.85, dy: -6.5 }, { type: 'longbow', x: 0.85, dy: 0 }, { type: 'longbow', x: 0.85, dy: 6.5 }, { type: 'longbow', x: 0.85, dy: 13 },
+        { type: 'longbow', x: 0.9, dy: -13 }, { type: 'longbow', x: 0.9, dy: -6.5 }, { type: 'longbow', x: 0.9, dy: 0 }, { type: 'longbow', x: 0.9, dy: 6.5 }, { type: 'longbow', x: 0.9, dy: 13 },
         { type: 'cannon', x: .955, dy: -15 }, { type: 'cannon', x: .955, dy: -5 }, { type: 'cannon', x: .955, dy: 5 }, { type: 'cannon', x: .955, dy: 15 }
-      ], placeholder: true, reward: true }, MID),
+      ], reward: true }, MID),
 
     // ---- the big maps: another 20% bigger than Settlement ----
-    Object.assign({ id: 'mountainpass', name: 'The Mountain Pass', title: 'Mountain Pass Taken', enemies: [bigWall(5000, 4.5)], placeholder: true, reward: true }, BIG),
-    Object.assign({ id: 'temple', name: 'The Temple', title: 'Temple Taken', enemies: [bigWall(10000, 5.5, { runes: true })], placeholder: true, reward: true }, BIG),
-    Object.assign({ id: 'wrath', name: 'Wrath of the Dread Gods', title: 'Dread Gods Defied', enemies: [], placeholder: true, reward: true }, BIG),
-    Object.assign({ id: 'primordial', name: 'Awaken the Primordial', title: 'Primordial Slain', enemies: [{ type: 'primordial', x: .5, dy: 0 }], placeholder: true, reward: true, gives: 'primordials' }, BIG),
-    Object.assign({ id: 'bastion', name: 'The Last Bastion', title: 'Last Bastion Fallen', enemies: [bigWall(50000, 6.5)], placeholder: true, reward: true }, BIG)
+    // ---- the canyon: The Mountain Pass, The Temple, Wrath of the Dread Gods ----
+    // canyon: [x, top, bottom] points of the only passable ground (combat.js band). spawnCap / spawnGap: in the pass the waves
+    // are at most ten units wide but come much faster. The storm temple on the upper cliff cannot be reached.
+    Object.assign({ id: 'mountainpass', name: 'The Mountain Pass', title: 'Mountain Pass Taken',
+      intro: ['The only road to the Temple is a crack in the mountains, barely ten abreast. A storm shrine watches it from the cliffs, and the invaders hold its mouth. Go through in thin lines, and do not stop.', 'The Mountain Pass'],
+      canyon: PASS, spawnCap: 10, spawnGap: .2,
+      enemies: [
+        { type: 'wall', at: .665, hp: 400, thick: 2, curve: 'right', flag: true, labelGap: 1.2 },
+        { type: 'archer', x: .73, dy: -9 }, { type: 'archer', x: .73, dy: -3 }, { type: 'archer', x: .73, dy: 3 }, { type: 'archer', x: .73, dy: 9 },
+        { type: 'mage', x: .8, dy: -6 }, { type: 'mage', x: .8, dy: 6 },
+        { type: 'cannon', x: .9, dy: 0 },
+        { type: 'stormTemple', x: .36, dy: -15.2 }
+      ], reward: true }, BIG),
+    // A huge runic wall on the plateau past the pass. While units stand in front of it, it pulses every 4 s for 1, 4, 9, 16...
+    Object.assign({ id: 'temple', name: 'The Temple', title: 'Temple Taken',
+      intro: ['The Temple is a wall of runes older than the invaders. It does not fight back. It pulses, and every pulse is stronger than the last. Strike hard, and do not linger.', 'The Temple'],
+      enemies: [{ type: 'wall', at: .74, hp: 2000, thick: 5.5, curve: 'right', runes: true, labelGap: 2.6, pulse: { every: 4, depth: 9 } }], reward: true }, BIG),
+    // The same canyon, walked the other way: in from the open side, up the pass to a seal that only opens when 100 units (a golem
+    // or the primordial counts as 10) have reached it. The temple is rubble, and the ghost of Xeros attacks from above.
+    Object.assign({ id: 'wrath', name: 'Wrath of the Dread Gods', title: 'Dread Gods Defied',
+      intro: ['The Temple falls, and something answers. The ghost of Xeros the Sun-Starved rises over the canyon, and the way back is sealed. A hundred of you must reach the seal to open it. Stone endures what falls from above. The rest must be shielded.', 'Wrath of the Dread Gods'],
+      canyon: PASS.map(([x, a, b]) => [BIG.width - x, a, b]).reverse(),
+      enemies: [
+        { type: 'wall', at: .95, hp: 1, seal: 100, thick: 2.5, runes: true, labelGap: 0 },
+        { type: 'rubble', x: .64, dy: -15.2 },
+        { type: 'xeros', x: .55, dy: -16.5 }
+      ], reward: true }, BIG),
+    // Awaken the Primordial: one corrupted primordial that changes form every 8 s (Crag Brawler, Ember Crown, Twister, Orb Salvo).
+    Object.assign({ id: 'primordial', name: 'Awaken the Primordial', title: 'Primordial Freed', gives: 'primordials',
+      intro: ['Under the ruined temple sleeps a primordial, and the invaders have reached it first. It wakes in pain, its shape breaking from earth to flame to storm to tide. Free it.', 'Awaken the Primordial'],
+      enemies: [{ type: 'cprim', el: 'earth', x: .64, dy: 0 }], reward: true }, BIG),
+    // The Last Bastion: the City, bigger. A large army in front, a fortified wall of 12,000, two columns of longbows, mages and cannons.
+    Object.assign({ id: 'bastion', name: 'The Last Bastion', title: 'Last Bastion Fallen',
+      enemies: [
+        bigWall(12000, 6.5, { towers: 4 }),
+        { type: 'stick', x: 0.5, dy: -20 }, { type: 'stick', x: 0.5, dy: -15 }, { type: 'stick', x: 0.5, dy: -10 }, { type: 'stick', x: 0.5, dy: -5 }, { type: 'stick', x: 0.5, dy: 0 }, { type: 'stick', x: 0.5, dy: 5 }, { type: 'stick', x: 0.5, dy: 10 }, { type: 'stick', x: 0.5, dy: 15 }, { type: 'stick', x: 0.5, dy: 20 },
+        { type: 'brute', x: 0.56, dy: -17 }, { type: 'brute', x: 0.56, dy: -8.5 }, { type: 'brute', x: 0.56, dy: 0 }, { type: 'brute', x: 0.56, dy: 8.5 }, { type: 'brute', x: 0.56, dy: 17 },
+        { type: 'knight', x: 0.62, dy: -20 }, { type: 'knight', x: 0.62, dy: -15 }, { type: 'knight', x: 0.62, dy: -10 }, { type: 'knight', x: 0.62, dy: -5 }, { type: 'knight', x: 0.62, dy: 0 }, { type: 'knight', x: 0.62, dy: 5 }, { type: 'knight', x: 0.62, dy: 10 }, { type: 'knight', x: 0.62, dy: 15 }, { type: 'knight', x: 0.62, dy: 20 },
+        { type: 'longbow', x: 0.86, dy: -18 }, { type: 'longbow', x: 0.86, dy: -12 }, { type: 'longbow', x: 0.86, dy: -6 }, { type: 'longbow', x: 0.86, dy: 0 }, { type: 'longbow', x: 0.86, dy: 6 }, { type: 'longbow', x: 0.86, dy: 12 }, { type: 'longbow', x: 0.86, dy: 18 },
+        { type: 'longbow', x: 0.9, dy: -15 }, { type: 'longbow', x: 0.9, dy: -9 }, { type: 'longbow', x: 0.9, dy: -3 }, { type: 'longbow', x: 0.9, dy: 3 }, { type: 'longbow', x: 0.9, dy: 9 }, { type: 'longbow', x: 0.9, dy: 15 },
+        { type: 'mage', x: 0.94, dy: -12 }, { type: 'mage', x: 0.94, dy: 0 }, { type: 'mage', x: 0.94, dy: 12 },
+        { type: 'cannon', x: .965, dy: -19 }, { type: 'cannon', x: .965, dy: -6.5 }, { type: 'cannon', x: .965, dy: 6.5 }, { type: 'cannon', x: .965, dy: 19 }
+      ], reward: true }, BIG),
+    // ---- the world, recovering: the four crossings again, alive (no reward; crossings.js draws them restored) ----
+    Object.assign({ id: 'livingwinds', name: 'Living Winds', title: 'Living Winds Crossed', cross: 'deadwinds', restored: true,
+      intro: ['The plateau breathes again. Grass bends where only dust used to run, and the wind sings over the arches instead of tearing at them.', 'Living Winds'] }, CROSSING),
+    Object.assign({ id: 'returningseas', name: 'Returning Seas', title: 'Returning Seas Crossed', cross: 'desolateseas', restored: true,
+      intro: ['Water has found its way back into the old seabed. The wreck sits in shallows now, and the tide pool has become the edge of a sea.', 'Returning Seas'] }, CROSSING),
+    Object.assign({ id: 'mendedmountains', name: 'Mended Mountains', title: 'Mended Mountains Crossed', cross: 'shatteredmountains', restored: true,
+      intro: ['The drifting stones have settled into a bridge, and green has crept into the chasm. The mountains are still broken, but they are healing.', 'Mended Mountains'] }, CROSSING),
+    Object.assign({ id: 'caldera', name: 'The Caldera', title: 'The Caldera Crossed', cross: 'extinctcaldera', restored: true,
+      intro: ['The last ember caught. The caldera glows warm, not with ruin but with life, and something vast stirs beyond it: the Sun-Eater has noticed.', 'The Caldera'] }, CROSSING),
+    // the boss: Xeros the Sun-Eater (combat.js bossAct). It should fall to a primordial, three golems and 100-200 units.
+    Object.assign({ id: 'xeros', name: 'Xeros the Sun-Eater', title: 'The Sun-Eater Falls',
+      intro: ['Xeros the Sun-Eater has fed on this world\u2019s light since it fell. It will not let the elements reach the core. Do not crowd it: its corona burns all that come close, and the sky itself falls where it looks.', 'Xeros the Sun-Eater'],
+      enemies: [{ type: 'sunEater', x: .72, dy: 0 }], reward: true }, BIG),
+    // The Core: the end. Two walls of crust and one of invader magic, then the heart of the world: every unit that reaches it
+    // goes into it, and when the last one has, the world is restored (restore.js) and the ending plays (endgame.js, the last map).
+    Object.assign({ id: 'thecore', name: 'The Core', title: 'The World Restored', core: true,
+      intro: ['Below the last of the surface lies the heart of the world, sealed under crust and the invaders\u2019 magic. Break through. Then give it everything you have brought this far.', 'The Core'],
+      enemies: [
+        { type: 'wall', at: .32, hp: 300, thick: 4.5, curve: 'right', crust: true, labelGap: 2.3 },
+        { type: 'wall', at: .52, hp: 450, thick: 5.5, curve: 'right', crust: true, labelGap: 2.7 },
+        { type: 'wall', at: .72, hp: 600, thick: 3, curve: 'right', runes: true, labelGap: 1.7 }
+      ], reward: true }, BIG)
   ];
   // The Echoes skill tree, in three layers (bottom to top). x, y in a 100 x 100 box. req = the skill that must be bought first;
   // reqAny = any one of these. golem / prim = the unit type the skill opens. A layer with `need` stays locked (and so does every

@@ -641,7 +641,7 @@ FE.module(function (FE) {
     const el = F().cur, e = fe(), cost = tierCost(e.tier), noun = vname(el, e.tier), V = verb(el);
     if (cost != null && e.count >= cost) return `Lo! The ${el} gathers. ${V}, noble one, and the ${noun} will grow.`;
     if (!e.tier && e.count < 10 && !lvE('gath') && !lvE('res')) return INTRO[el].replace('%s', place()) + ' Click it to build momentum.';
-    if (cost == null) return `the ${noun} burns as large as it can. ${extWord()} it to take its crystals.`;
+    if (cost == null) return `the ${noun} is as large as it can grow. ${extWord()} it to take its crystals.`;
     return `gather ${FE.fmt(cost)} ${el} to ${V.toLowerCase()}: ${FE.fmt(e.count)} / ${FE.fmt(cost)}.${e.tier >= EXT_MIN ? ` or ${extWord()} it for crystals.` : ''}`;
   }
   function renderForest() {
@@ -680,8 +680,8 @@ FE.module(function (FE) {
       if (b === 'res') d = `full momentum multiplies ${el} by ${FE.fmt(MOM_STEP * TRAITS[el].cap)} more each (now up to ×${(1 + momCap(el)).toFixed(2)}). Click the vessel to build momentum; it drains when you stop`;
       else if (b === 'gath') d = `+${FE.GATHER_RATE}/s each (now +${FE.fmt(E * FE.GATHER_RATE * mult(el))}/s)`;
       else if (b === 'eng') d = `+${FE.ENGINE_RATE}/s each (now +${FE.fmt(E * FE.ENGINE_RATE * mult(el))}/s)`;
-      else if (b === 'ref') d = `diverts ${FE.fmt(REFINE.take * TRAITS[el].ref)} ${el} a second each (times your multiplier), but never more than ${REF_SHARE * 100}% of what ${el} makes, and turns every ${REFINE.ratio} into one of ${gemName(el)}. Now: ${FE.fmt(fl.take)} ${el}/s into ${FE.fmt(fl.gems)} ${gemName(el)}/s`;
-      else if (b === 'cat') d = `spends ${REFINE.use} of ${gemName(el)} a second each (times your multiplier) and pays ${FE.fmt(REFINE.ratio * REFINE.gain * TRAITS[el].cat)} ${el} for each one: ${FE.fmt(REFINE.gain * TRAITS[el].cat)}× what the refiner took. Now: up to ${FE.fmt(fl.out)} ${el}/s`;
+      else if (b === 'ref') d = `diverts ${FE.fmt(REFINE.take * TRAITS[el].ref)} ${el} a second each (times your multiplier), but never more than ${REF_SHARE * 100}% of what ${el} makes, and turns every ${REFINE.ratio} into one ${gemName(el).replace(/s$/, '')}. Now: ${FE.fmt(fl.take)} ${el}/s into ${FE.fmt(fl.gems)} ${gemName(el)}/s`;
+      else if (b === 'cat') d = `spends ${REFINE.use} ${gemName(el)} a second each (times your multiplier) and pays ${FE.fmt(REFINE.ratio * REFINE.gain * TRAITS[el].cat)} ${el} for each one: ${FE.fmt(REFINE.gain * TRAITS[el].cat)}× what the refiner took. Now: up to ${FE.fmt(fl.out)} ${el}/s`;
       else d = `+${HARM_STEP * 100}% of all production each (now ×${FE.fmt(1 + HARM_STEP * E)})`;
       const owned = [3, 2, 1].filter(t => n[t]).map(t => `${n[t]}× ${nm(b, el, t)}`).join(', ');
       put(title, nm(b, el, 0) + (n[0] ? ` ×${n[0]}` : ''));

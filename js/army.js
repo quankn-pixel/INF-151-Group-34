@@ -232,12 +232,17 @@ FE.module(function (FE) {
     fire:  { a: '#ff875a', h2: '#ffcbb0', g: '#ff5a2e' }
   };
   const md = s => s.replace(/\*(.+?)\*/g, '<span class="kw">$1</span>');
+  // the echo icon after "echo" in the tier headings: (1 echo [icon] on death)
+  document.querySelectorAll('.tier-label span').forEach(sp => {
+    if (!sp.querySelector('span') && /on death/.test(sp.textContent)) sp.innerHTML = sp.textContent.replace(/(echo(?:es)?)/, '$1 ' + FE.echoIcon);
+  });
   const statHtml = u => {
     const st = FE.unitStats(u.id), kw = (id, t) => u.id === id ? `<span class="kw">${t}</span>` : t;
     let x = '';
     if (u.per > 1) { const w = FE.NUM_WORD(u.per); x = `<span>${md(`*${w[0].toUpperCase() + w.slice(1)}*`)} <i class="ic"></i> per ${FE.gemHtml(u.id)}</span>`; }
     else if (u.id === 'water') x = `<span>${md(`*heal ${FE.COMBAT.healAmount}*`)}</span>`;
-    return `<span>${kw('earth', `health ${st.hp}`)} · ${kw('fire', `attack ${st.atk}`)}</span>${x ? ' · ' + x : ''}`;
+    // a special stat (three per crystal, heal) has its own line under health and attack, so the line never wraps
+    return `<span>${kw('earth', `health ${st.hp}`)} · ${kw('fire', `attack ${st.atk}`)}</span>${x ? `<span class="u-sp">${x}</span>` : ''}`;
   };
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   function shimmer(row, id) {

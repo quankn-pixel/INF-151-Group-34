@@ -209,7 +209,7 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
 .u-name { grid-area: name; display: flex; align-items: center; gap: 11px; font-size: 1.45em; }
 .u-name::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--u); box-shadow: 0 0 10px 2px var(--u); flex: none; }
 .u-stat { grid-area: stat; color: #8d9bc4; font-size: 1.08em; }
-.u-stat > span { white-space: nowrap; } .u-stat .ic { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--u); box-shadow: 0 0 7px var(--u); margin: 0 1px 0 4px; }
+.u-stat > span { white-space: nowrap; } .u-stat > .u-sp { display: block; } .u-stat .ic { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--u); box-shadow: 0 0 7px var(--u); margin: 0 1px 0 4px; }
 /* keyword: the unit's colour at rest, with a light band that can sweep across (see shimmer in army.js) */
 .unit .kw { display: inline-block; color: transparent; -webkit-text-fill-color: transparent; -webkit-background-clip: text; background-clip: text; background-size: 300% 100%; background-position: 100% 0;
   background-image: linear-gradient(100deg, var(--a) 0%, var(--a) 34%, var(--h2) 50%, var(--a) 66%, var(--a) 100%); }
@@ -241,6 +241,7 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
 .echo-ico rect { fill: none; stroke: #e9eefc; stroke-width: 1.5; }
 .echo-ico .e1 { stroke-opacity: .4; }
 .c-panel p .echo-ico { margin-left: .4em; width: .85em; height: .85em; }
+.tier-label .echo-ico { width: .8em; height: .8em; margin: 0 .1em; }
 .l2-tab .echo-ico { display: none; }
 .tree { position: relative; flex: 1; width: min(560px, 100%); min-height: 260px; }
 .tree svg { position: absolute; inset: 0; width: 100%; height: 100%; }

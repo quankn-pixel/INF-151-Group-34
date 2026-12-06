@@ -185,7 +185,7 @@ FE.module(function (FE) {
       if (cm.hidden) return;
       const h = $('c-panel').querySelector('h3'), t = h ? h.textContent : '';
       if (/Retreat\?/.test(t)) return;
-      FE.sfx(/fell/.test(t) ? 'raid' : 'defeat');
+      FE.sfx(/fell|could not win/.test(t) ? 'raid' : 'defeat');
     }).observe(cm, { attributes: true, attributeFilter: ['hidden'] });
     // notices that come from deep inside other files
     wrap(FE, 'toast', () => {
@@ -201,7 +201,7 @@ FE.module(function (FE) {
       if (!FE.BUILD) return;
       const s = FE.state, c = sum(s.crystals), g = !!(s.core && s.core.got), e = !!(s.core && s.core.ended);
       if (crys != null && c > crys) FE.sfx('conjure');
-      if ((coreGot === false && g) || (ended === false && e)) FE.sfx('end');
+      if (ended === false && e) FE.sfx('end');                                   // the ending (core.got is only the surface now)
       crys = c; coreGot = g; ended = e;
     }, 250);
   }

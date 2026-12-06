@@ -72,6 +72,15 @@ FE.module(function (FE) {
   }
   function hide() { clearTimeout(wait); clearTimeout(touchTimer); cur = curTarget = null; last = ''; box.hidden = true; }
   FE.hideTip = hide;
+  // the box at once, beside a rectangle (a point under the pointer, a row): for pages that follow the pointer themselves,
+  // like the planet on the world page. html '' hides it.
+  FE.tipAt = function (h, rect, side) {
+    if (cur) { clearTimeout(wait); cur = curTarget = null; }
+    if (!h) { box.hidden = true; last = ''; return; }
+    if (h !== last) { last = h; box.innerHTML = h; }
+    if (box.hidden) { box.hidden = false; box.classList.remove('on'); void box.offsetWidth; box.classList.add('on'); }
+    FE.placeNear(box, { getBoundingClientRect: () => rect }, side);
+  };
 
   document.addEventListener('pointerover', e => {
     if (e.pointerType === 'touch') return;
@@ -147,11 +156,11 @@ FE.module(function (FE) {
   IDS.forEach(id => {
     FE.tipFor('cr-' + id, () => {
       const u = FE.UNITS.find(x => x.id === id);
-      return `<b>${id} crystals</b>You get them when you extinguish a ${id} vessel of tier 2 or more on layer 1.<br>One crystal makes ${FE.NUM_WORD(u.per)} ${u.name}${u.per === 1 ? '' : ' units'}.`;
+      return `<b>${id} crystals</b>You get them when you extinguish a ${id} vessel of tier 2 or more on layer 1.<br>One crystal makes ${FE.NUM_WORD(u.per)} ${u.per === 1 ? u.name : u.name.replace(/^Speck\b/, 'Specks')}.`;
     }, 'right');
     FE.tipFor('ub-' + id, () => {
       const u = FE.UNITS.find(x => x.id === id), st = FE.unitStats(id);
-      return `<b>${u.name}</b>Costs 1 ${id} crystal. You get ${u.per}. Hold shift for 10 at once, ctrl for 100.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS} time a second` + (FE.state.crystals[id] < 1 ? `<br><span class="t-bad">You have no ${id} crystals.</span>` : '');
+      return `<b>${u.name}</b>Costs 1 ${id} crystal. You get ${u.per}. Hold shift for 10 at once, ctrl for 100.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS === 1 ? 'once' : FE.UNIT_APS + ' times'} a second` + (FE.state.crystals[id] < 1 ? `<br><span class="t-bad">You have no ${id} crystals.</span>` : '');
     }, 'left');
   });
   FE.GOLEMS.forEach(g => {
