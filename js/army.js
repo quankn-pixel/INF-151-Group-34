@@ -350,7 +350,7 @@ FE.module(function (FE) {
       const k = KW[u.id]; r.style.setProperty('--a', k.a); r.style.setProperty('--h2', k.h2);
       r.innerHTML = `<span class="u-name">${u.name}</span><span class="u-stat" id="us-${u.id}"></span><span class="u-desc">${md(FE.unitBlurb(u))}</span>`
         + `<span class="u-n" id="un-${u.id}">0</span><button class="el" id="ub-${u.id}" type="button">1 ${u.id} crystal</button>`;
-      r.querySelector('button').addEventListener('click', e => FE.buyUnit(u.id, buyQty(e)));
+      r.querySelector('button').addEventListener('click', e => FE.buyUnit(u.id, buyQty({ shift: e.shiftKey, ctrl: e.ctrlKey })));
       $('units').appendChild(r); shimmer(r, u.id);
     });
     FE.UNITS.forEach((u, i) => setTimeout(() => { $('unit-' + u.id)._play(); setInterval($('unit-' + u.id)._play, 4200); }, 600 + i * 350));

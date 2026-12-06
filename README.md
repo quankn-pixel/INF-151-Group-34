@@ -9,9 +9,9 @@ Or open `index.html` in a browser. No build step and no server needed.
 ## How to play
 
 1. **Layer 1, the cave.** (Its title shows the element and vessel you are on, like "Earth - Mound".) You start with one element. The vessel (fire, pool, vent or stones) makes it by itself. Click
-   it (or hold the mouse or the space bar) to build *momentum*: momentum multiplies production and drains when you stop.
-   Buy builds; eight of one build fuse into a stronger one. The refiner turns your element into gems, and the catalyst
-   turns gems back into much more of it. Grow the vessel, then extinguish it for crystals. Each element plays a little
+   it (or hold the mouse or the space bar) to fill the ring round the vessel: each full ring builds a Tending, a permanent
+   production boost. The ring also fills slowly on its own. Every build evolves after a few purchases (Tending after 8, harmony
+   after 4, producers after 5) and each one then gives twice as much. Grow the vessel, then extinguish it for crystals. Each element plays a little
    differently (hover a store to read how). Once the surface is won, the cave becomes the dark forest.
 2. **Layer 2, the army.** Crystals become units. Press Venture Forth to send them into battle. The unit menu has three tiers:
    - **Tier 1, specks:** made from crystals. A speck that dies is lost for good, but leaves an echo.

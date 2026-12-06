@@ -141,6 +141,16 @@ FE.module(function (FE) {
     // a swarm of weak hits does little and a few strong ones do a lot. The longbow is an archer that looses `volley` arrows.
     knight:  { r: 1.9, hp: 30, atk: 3, every: 1.1, reach: 1.1, aggro: 14, speed: 5, weapon: 'sword', shield: true, armor: 1 },
     longbow: { r: 1.3, hp: 3, atk: 2, every: 1.6, range: 38, aggro: 38, speed: 0, ranged: true, archer: true, arrowSpeed: 38, spread: .04, volley: 2, elite: true },
+    // The Golem (the map of that name): a grey block that never moves. Every `gap` seconds it winds up one of four attacks (the wind-up
+    // is `cast`), picked at random but never the one it just used. gun: it first jumps to a random corner (`jump` s), then a machine gun, n arrows (dmg each, one every `every` s, spread
+    // in radians) at the units with the most health within `range` of it (anyone, if nobody is). pulse: pushes every unit back (`push`
+    // speed, half of that at the far end), no damage, and the golem acts again after `after` seconds. meteors: for `dur` seconds a meteor (radius r, shown `warn` s ahead) every `every` s, while it goes on using other moves;
+    // a second shower cannot start while one is running. laser: a thin beam (width) through a unit, aimed `warn` s ahead.
+    theGolem: { r: 4.8, hp: 4000, speed: 0, golemBoss: true, gap: 1.6, first: 2.5,
+      gun:     { cast: .6,  n: 40, every: .1, dmg: 1, range: 34, speed: 40, spread: .05, jump: .9 },
+      pulse:   { cast: .25, push: 34, after: .1 },
+      meteors: { cast: .9,  dmg: 2,  r: 2.8, warn: 1.2, dur: 8, every: .35 },
+      laser:   { cast: .6,  dmg: 10, width: 1.1, warn: 1.2, len: 120 } },
     // Corrupted golems (The Golem) and the corrupted primordial (Awaken the Primordial): the player's own big units, turned. Each
     // map entry gives `el`; forms[el] says how that one fights (combat.js corruptAct). The primordial changes form every `shift` s.
     cgolem: { r: 2.4, hp: 150, speed: 3.5, aggro: 22, corrupt: 'golem', forms: {
@@ -182,9 +192,9 @@ FE.module(function (FE) {
   // the wall of the Settlement-style maps: a thick wall that curves away from your units, with a flag
   const bigWall = (hp, thick, extra) => Object.assign({ type: 'wall', at: .78, hp, thick, curve: 'right', flag: true, labelGap: +(.5 + thick * .4).toFixed(1) }, extra);
   FE.MAPS = [
-    // intro: the text of the travel intro (combat.js). [text] or [text, title]: the title is set in bold after the text.
+    // intro: the text of the travel intro (combat.js): [text].
     { id: 'breach', name: 'Breach the Surface', title: 'Surface Breached', width: 50, height: 28, bow: 2.6,
-      intro: ['The world is a shattered wreck, and the invaders are content to wait as it slowly dies. In their hubris, they have forgotten their ancient enemies, and allowed the Great Barrier to wither away. The elements shall gather again.', 'Breach the Surface'],
+      intro: ['The world is a shattered wreck, and the invaders are content to wait as it slowly dies. In their hubris, they have forgotten their ancient enemies, and allowed the Great Barrier to wither away. The elements shall gather again.'],
       enemies: [{ type: 'wall', at: 1 / 3, hp: 5 }, { type: 'wall', at: 2 / 3, hp: 10 }],
       reward: true },
     { id: 'reclaim1', name: 'The Surface 1/3', title: 'Ground Reclaimed', width: 60, height: 33.6, bow: 3.1,
@@ -220,18 +230,19 @@ FE.module(function (FE) {
     // the first crossing gives 20 crystals' worth of the map's element. cross: the crossing's picture and path. walk: how much
     // faster than in battle the army moves. spawnCap / spawnGap: the column that walks the path is narrow.
     Object.assign({ id: 'deadwinds', name: 'Dead Winds', title: 'Dead Winds Crossed', cross: 'deadwinds',
-      intro: ['Nothing grows on the plateau. The wind that scoured it has nowhere left to go, and it waits in the still eye at the top of the slope. Climb to it, and it will remember what it was.', 'Dead Winds'] }, CROSSING),
+      intro: ['Nothing grows on the plateau. The wind that scoured it has nowhere left to go, and it waits in the still eye at the top of the slope. Climb to it, and it will remember what it was.'] }, CROSSING),
     Object.assign({ id: 'desolateseas', name: 'Desolate Seas', title: 'Desolate Seas Crossed', cross: 'desolateseas',
-      intro: ['The seas are gone. Salt, wrecks and the bones of things too large to name lie where the water was. Far to the west, one tide pool still holds on.', 'Desolate Seas'] }, CROSSING),
+      intro: ['The seas are gone. Salt, wrecks and the bones of things too large to name lie where the water was. Far to the west, one tide pool still holds on.'] }, CROSSING),
     Object.assign({ id: 'shatteredmountains', name: 'Shattered Mountains', title: 'Shattered Mountains Crossed', cross: 'shatteredmountains',
-      intro: ['The mountains broke when the world did. Their pieces still drift over the chasm, waiting for something heavy enough to hold them together.', 'Shattered Mountains'] }, CROSSING),
+      intro: ['The mountains broke when the world did. Their pieces still drift over the chasm, waiting for something heavy enough to hold them together.'] }, CROSSING),
     Object.assign({ id: 'extinctcaldera', name: 'Extinct Caldera', title: 'Extinct Caldera Crossed', cross: 'extinctcaldera',
-      intro: ['The caldera went cold long ago. Ash still falls, and at the very bottom one ember has refused to go out.', 'Extinct Caldera'] }, CROSSING),
-    // Settlement size, with one huge golem (twice the giant's size) near the middle
-    // The Golem: four corrupted golems, one of each element (the water one mends the others). The first clear gives a golem core.
-    Object.assign({ id: 'golem', name: 'The Golem', title: 'Corrupted Golems Felled', gives: 'core',
-      intro: ['The invaders found the old guardians of the world and turned them. Four golems, one of each element, wait for you, their cores clouded with violet. Break them, and one core may yet be cleansed.', 'The Golem'],
-      enemies: [{ type: 'cgolem', el: 'earth', x: .56, dy: 0 }, { type: 'cgolem', el: 'air', x: .62, dy: 9 }, { type: 'cgolem', el: 'fire', x: .74, dy: -8 }, { type: 'cgolem', el: 'water', x: .82, dy: 4 }],
+      intro: ['The caldera went cold long ago. Ash still falls, and at the very bottom one ember has refused to go out.'] }, CROSSING),
+    // The Golem: one huge grey block (twice the size of the corrupted golems it replaces) with 4000 health. It never moves, and
+    // cycles through four attacks at random, never the same twice in a row (combat.js golemAct). Your army cannot survive it:
+    // when it falls it explodes and takes every unit with it. The first clear gives a golem core.
+    Object.assign({ id: 'golem', name: 'The Golem', title: 'The Golem Destroyed', gives: 'core',
+      intro: ['The invaders have raised a single colossal Golem: a block of grey stone that does not tire and does not yield. Your units will not survive this battle, but the golem core inside it will prove crucial to winning the war.'],
+      enemies: [{ type: 'theGolem', x: .5, dy: 0 }],
       reward: true }, MID),
 
     // 20% bigger than Outpost. Same layout as Outpost, but the wall is a bit further forward, thicker again and has 1000 health.
@@ -277,7 +288,7 @@ FE.module(function (FE) {
     // canyon: [x, top, bottom] points of the only passable ground (combat.js band). spawnCap / spawnGap: in the pass the waves
     // are at most ten units wide but come much faster. The storm temple on the upper cliff cannot be reached.
     Object.assign({ id: 'mountainpass', name: 'The Mountain Pass', title: 'Mountain Pass Taken',
-      intro: ['The only road to the Temple is a crack in the mountains, barely ten abreast. A storm shrine watches it from the cliffs, and the invaders hold its mouth. Go through in thin lines, and do not stop.', 'The Mountain Pass'],
+      intro: ['The only road to the Temple is a crack in the mountains, barely ten abreast. A storm shrine watches it from the cliffs, and the invaders hold its mouth. Go through in thin lines, and do not stop.'],
       canyon: PASS, spawnCap: 10, spawnGap: .2,
       enemies: [
         { type: 'wall', at: .665, hp: 400, thick: 2, curve: 'right', flag: true, labelGap: 1.2 },
@@ -288,12 +299,12 @@ FE.module(function (FE) {
       ], reward: true }, BIG),
     // A huge runic wall on the plateau past the pass. While units stand in front of it, it pulses every 4 s for 1, 4, 9, 16...
     Object.assign({ id: 'temple', name: 'The Temple', title: 'Temple Taken',
-      intro: ['The Temple is a wall of runes older than the invaders. It does not fight back. It pulses, and every pulse is stronger than the last. Strike hard, and do not linger.', 'The Temple'],
+      intro: ['The Temple is a wall of runes older than the invaders. It does not fight back. It pulses, and every pulse is stronger than the last. Strike hard, and do not linger.'],
       enemies: [{ type: 'wall', at: .74, hp: 2000, thick: 5.5, curve: 'right', runes: true, labelGap: 2.6, pulse: { every: 4, depth: 9 } }], reward: true }, BIG),
     // The same canyon, walked the other way: in from the open side, up the pass to a seal that only opens when 100 units (a golem
     // or the primordial counts as 10) have reached it. The temple is rubble, and the ghost of Xeros attacks from above.
     Object.assign({ id: 'wrath', name: 'Wrath of the Dread Gods', title: 'Dread Gods Defied',
-      intro: ['The Temple falls, and something answers. The ghost of Xeros the Sun-Starved rises over the canyon, and the way back is sealed. A hundred of you must reach the seal to open it. Stone endures what falls from above. The rest must be shielded.', 'Wrath of the Dread Gods'],
+      intro: ['The Temple falls, and something answers. The ghost of Xeros the Sun-Starved rises over the canyon, and the way back is sealed. A hundred of you must reach the seal to open it. Stone endures what falls from above. The rest must be shielded.'],
       canyon: PASS.map(([x, a, b]) => [BIG.width - x, a, b]).reverse(),
       enemies: [
         { type: 'wall', at: .95, hp: 1, seal: 100, thick: 2.5, runes: true, labelGap: 0 },
@@ -302,7 +313,7 @@ FE.module(function (FE) {
       ], reward: true }, BIG),
     // Awaken the Primordial: one corrupted primordial that changes form every 8 s (Crag Brawler, Ember Crown, Twister, Orb Salvo).
     Object.assign({ id: 'primordial', name: 'Awaken the Primordial', title: 'Primordial Freed', gives: 'primordials',
-      intro: ['Under the ruined temple sleeps a primordial, and the invaders have reached it first. It wakes in pain, its shape breaking from earth to flame to storm to tide. Free it.', 'Awaken the Primordial'],
+      intro: ['Under the ruined temple sleeps a primordial, and the invaders have reached it first. It wakes in pain, its shape breaking from earth to flame to storm to tide. Free it.'],
       enemies: [{ type: 'cprim', el: 'earth', x: .64, dy: 0 }], reward: true }, BIG),
     // The Last Bastion: the City, bigger. A large army in front, a fortified wall of 12,000, two columns of longbows, mages and cannons.
     Object.assign({ id: 'bastion', name: 'The Last Bastion', title: 'Last Bastion Fallen',
@@ -318,21 +329,21 @@ FE.module(function (FE) {
       ], reward: true }, BIG),
     // ---- the world, recovering: the four crossings again, alive (no reward; crossings.js draws them restored) ----
     Object.assign({ id: 'livingwinds', name: 'Living Winds', title: 'Living Winds Crossed', cross: 'deadwinds', restored: true,
-      intro: ['The plateau breathes again. Grass bends where only dust used to run, and the wind sings over the arches instead of tearing at them.', 'Living Winds'] }, CROSSING),
+      intro: ['The plateau breathes again. Grass bends where only dust used to run, and the wind sings over the arches instead of tearing at them.'] }, CROSSING),
     Object.assign({ id: 'returningseas', name: 'Returning Seas', title: 'Returning Seas Crossed', cross: 'desolateseas', restored: true,
-      intro: ['Water has found its way back into the old seabed. The wreck sits in shallows now, and the tide pool has become the edge of a sea.', 'Returning Seas'] }, CROSSING),
+      intro: ['Water has found its way back into the old seabed. The wreck sits in shallows now, and the tide pool has become the edge of a sea.'] }, CROSSING),
     Object.assign({ id: 'mendedmountains', name: 'Mended Mountains', title: 'Mended Mountains Crossed', cross: 'shatteredmountains', restored: true,
-      intro: ['The drifting stones have settled into a bridge, and green has crept into the chasm. The mountains are still broken, but they are healing.', 'Mended Mountains'] }, CROSSING),
+      intro: ['The drifting stones have settled into a bridge, and green has crept into the chasm. The mountains are still broken, but they are healing.'] }, CROSSING),
     Object.assign({ id: 'caldera', name: 'The Caldera', title: 'The Caldera Crossed', cross: 'extinctcaldera', restored: true,
-      intro: ['The last ember caught. The caldera glows warm, not with ruin but with life, and something vast stirs beyond it: the Sun-Eater has noticed.', 'The Caldera'] }, CROSSING),
+      intro: ['The last ember caught. The caldera glows warm, not with ruin but with life, and something vast stirs beyond it: the Sun-Eater has noticed.'] }, CROSSING),
     // the boss: Xeros the Sun-Eater (combat.js bossAct). It should fall to a primordial, three golems and 100-200 units.
     Object.assign({ id: 'xeros', name: 'Xeros the Sun-Eater', title: 'The Sun-Eater Falls',
-      intro: ['Xeros the Sun-Eater has fed on this world\u2019s light since it fell. It will not let the elements reach the core. Do not crowd it: its corona burns all that come close, and the sky itself falls where it looks.', 'Xeros the Sun-Eater'],
+      intro: ['Xeros the Sun-Eater has fed on this world\u2019s light since it fell. It will not let the elements reach the core. Do not crowd it: its corona burns all that come close, and the sky itself falls where it looks.'],
       enemies: [{ type: 'sunEater', x: .72, dy: 0 }], reward: true }, BIG),
     // The Core: the end. Two walls of crust and one of invader magic, then the heart of the world: every unit that reaches it
     // goes into it, and when the last one has, the world is restored (restore.js) and the ending plays (endgame.js, the last map).
     Object.assign({ id: 'thecore', name: 'The Core', title: 'The World Restored', core: true,
-      intro: ['Below the last of the surface lies the heart of the world, sealed under crust and the invaders\u2019 magic. Break through. Then give it everything you have brought this far.', 'The Core'],
+      intro: ['Below the last of the surface lies the heart of the world, sealed under crust and the invaders\u2019 magic. Break through. Then give it everything you have brought this far.'],
       enemies: [
         { type: 'wall', at: .32, hp: 300, thick: 4.5, curve: 'right', crust: true, labelGap: 2.3 },
         { type: 'wall', at: .52, hp: 450, thick: 5.5, curve: 'right', crust: true, labelGap: 2.7 },

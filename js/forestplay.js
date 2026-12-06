@@ -94,12 +94,12 @@ FE.module(function (FE) {
     const pool = REWARDS.slice(); if (p >= 2) pool.push('crystal'); if (p >= 3) pool.push('crystal');
     let id = pick(pool);
     if (id === 'vein' && FOR.tierCost(F().els[F().cur].tier) == null) id = 'warmth';
-    return { id, p, b: pick(FOR.BUILDS) };
+    return { id, p, b: pick(FOR.BUILDS.filter(x => FOR.EVO[x])) };
   }
   const rewardText = r => ({
     wisps: `${3 + 2 * r.p} wisps drift out of the dark: catch them for bursts of production`,
     gift: `${2 + 2 * r.p} free units of a random build (they count toward fusion)`,
-    echo: `your next ${15 + 10 * r.p} clicks build six times the momentum`,
+    echo: `your next ${15 + 10 * r.p} clicks fill the Tending ring six times as fast`,
     warmth: `a warm spell: all production ×${2 + .5 * r.p} for ${60 + 30 * r.p} s`,
     vein: `a rich vein: the vessel fills by ${15 + 10 * r.p}% of what its next tier costs`,
     crystal: 'a crystal of your current element'
@@ -109,8 +109,8 @@ FE.module(function (FE) {
     let id = r.id;
     if (id === 'wisps' && FE.view !== 0) id = 'echo';
     if (id === 'wisps') { spawnWisps(3 + 2 * p); return `${3 + 2 * p} wisps drift out of the dark. Catch them.`; }
-    if (id === 'gift') { const n = 2 + 2 * p, hi = FOR.gift(r.b, n); return `The ${home()} gives you ${n} ${FOR.nm(r.b, el, 0)}${hi ? `, and they fused into a ${FOR.nm(r.b, el, hi)}` : ''}.`; }
-    if (id === 'echo') { const n = 15 + 10 * p; P().echo += n; return `Your next ${n} clicks build six times the momentum.`; }
+    if (id === 'gift') { const n = 2 + 2 * p, hi = FOR.gift(r.b, n); return `The ${home()} gives you ${n} ${FOR.nm(r.b, el, 0)}${hi ? `, and they evolved into a ${FOR.nm(r.b, el, hi)}` : ''}.`; }
+    if (id === 'echo') { const n = 15 + 10 * p; P().echo += n; return `Your next ${n} clicks fill the Tending ring six times as fast.`; }
     if (id === 'vein') { const add = FOR.tierCost(e.tier) * (.15 + .1 * p); e.count += add; FOR.burst(el, 24); return `A rich vein: +${FE.fmt(add)} ${el}.`; }
     if (id === 'crystal') { FE.state.crystals[el]++; FE.state.layer2 = true; FOR.burst(el, 30); return `A crystal of ${el} glints in the dirt.`; }
     const mu = 2 + .5 * p, secs = 60 + 30 * p;                                               // warmth
@@ -121,13 +121,13 @@ FE.module(function (FE) {
   // ---------------------------------------------------------------- quests
   const taskText = q => q.kind === 'gen' ? `Gather <b>${FE.fmt(q.x)}</b> in <b>${FE.minutes(q.secs)}</b>`
     : q.kind === 'frenzy' ? `Click the vessel <b>${q.x} times</b> within <b>${FE.minutes(q.secs)}</b>`
-    : q.kind === 'fuse' ? `<b>Fuse</b> a build within <b>${FE.minutes(q.secs)}</b>`
+    : q.kind === 'fuse' ? `<b>Evolve</b> a build within <b>${FE.minutes(q.secs)}</b>`
     : q.kind === 'grow' ? `Grow a <b>vessel</b> within <b>${FE.minutes(q.secs)}</b>`
     : `Buy <b>no builds</b> for the next <b>${FE.minutes(q.secs)}</b>`;
-  const punishText = k => k === 'frost' ? `a frost: production ×0.4 for ${FE.minutes(CFG.frostSec)}` : k === 'damp' ? `damp wood: each click builds ×0.25 momentum for ${FE.minutes(CFG.dampSec)}` : `an ash fall: you lose 30% of your current element`;
+  const punishText = k => k === 'frost' ? `a frost: production ×0.4 for ${FE.minutes(CFG.frostSec)}` : k === 'damp' ? `damp wood: each click fills ×0.25 of the Tending ring for ${FE.minutes(CFG.dampSec)}` : `an ash fall: you lose 30% of your current element`;
   function makeOffers() {
     const f = F(), e = f.els[f.cur], rate = IDS.reduce((a, k) => a + FOR.rate(k), 0), kinds = ['gen', 'frenzy', 'nobuy'], cost = FOR.tierCost(e.tier);
-    if (FOR.BUILDS.some(b => e.up[b][0] >= 4)) kinds.push('fuse');
+    if (FOR.BUILDS.some(b => FOR.evoNear(b))) kinds.push('fuse');
     if (cost != null && e.count >= cost * .2) kinds.push('grow');
     return kinds.sort(() => Math.random() - .5).slice(0, 3).map(kind => {
       const q = { kind, punish: pick(['frost', 'damp', 'ash']) };
@@ -182,7 +182,7 @@ FE.module(function (FE) {
       update() {
         const a = Q().active, now = Date.now(), pg = $('fq-prog');
         if (a && pg) {
-          const t = a.kind === 'gen' ? `${FE.fmt(a.got)} / ${FE.fmt(a.x)} gathered` : a.kind === 'frenzy' ? `${a.got} / ${a.x} clicks` : a.kind === 'nobuy' ? 'nothing bought so far' : a.kind === 'fuse' ? 'nothing fused yet' : 'no vessel grown yet';
+          const t = a.kind === 'gen' ? `${FE.fmt(a.got)} / ${FE.fmt(a.x)} gathered` : a.kind === 'frenzy' ? `${a.got} / ${a.x} clicks` : a.kind === 'nobuy' ? 'nothing bought so far' : a.kind === 'fuse' ? 'nothing evolved yet' : 'no vessel grown yet';
           const s = `${t} · ${mmss(a.end - now)} left`; if (pg.textContent !== s) pg.textContent = s;
         }
         const cd = $('fq-cd'); if (cd) cd.textContent = mmss(Q().readyAt - now);
@@ -210,9 +210,9 @@ FE.module(function (FE) {
     const qb = $('fp-qb');
     qb.hidden = !(questsOpen() || q.active);
     qb.classList.toggle('ping', !qb.hidden && !q.active && q.offers.length > 0);
-    if (q.active) chip(`quest: ${q.active.kind === 'gen' ? `gather ${FE.fmt(q.active.x)}` : q.active.kind === 'frenzy' ? `click ×${q.active.x}` : q.active.kind === 'fuse' ? 'fuse a build' : q.active.kind === 'grow' ? 'grow a vessel' : 'buy nothing'} · ${mmss(q.active.end - now)}`, 'quest');
+    if (q.active) chip(`quest: ${q.active.kind === 'gen' ? `gather ${FE.fmt(q.active.x)}` : q.active.kind === 'frenzy' ? `click ×${q.active.x}` : q.active.kind === 'fuse' ? 'evolve a build' : q.active.kind === 'grow' ? 'grow a vessel' : 'buy nothing'} · ${mmss(q.active.end - now)}`, 'quest');
     if (buffOn()) chip(`warm spell ×${p.buff.mult} · ${mmss(p.buff.end - now)}`, 'good');
-    if (p.echo > 0) chip(`echo: ${p.echo} clicks ×6 momentum`, 'good');
+    if (p.echo > 0) chip(`echo: ${p.echo} clicks ×6 ring`, 'good');
     if (cursed('frost')) chip(`frost · ${mmss(p.curse.end - now)}`, 'bad');
     if (cursed('damp')) chip(`damp wood · ${mmss(p.curse.end - now)}`, 'bad');
     if (wisps.length) chip(`${wisps.length} wisp${wisps.length === 1 ? '' : 's'}`, 'good');
