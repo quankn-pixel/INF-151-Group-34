@@ -7,11 +7,10 @@
  *                 Tier 2 opens when a vessel is extinguished and a crystal is gained.
  *   2 Combat      50% = the Outpost cleared, 100% = The Golem cleared (each battle on the way adds its share).
  *                 Tier 3 opens when any golem is researched in the Echoes tree.
- *   3 Buildings   25% for each nexus, of any element or level (100% = 4 nexuses). Between milestones, each building bought
- *                 and each nexus upgrade adds 1-5% (BLD_STEP), but never past 1% under the next milestone: a new nexus is
+ *   3 Buildings   25% for each nexus, of any element (100% = 4 nexuses). Between milestones, each building bought
+ *                 adds 1-5% (BLD_STEP), but never past 1% under the next milestone: a new nexus is
  *                 needed for that. A new nexus starts its milestone fresh.
- *                 Tier 4 opens with 4 nexuses and any nexus at level 3 (the code has no nexus merging: level 3 stands in for
- *                 the "Tier 3 Nexus"). Nexus upgrades open in this tier.
+ *                 Tier 4 opens with 4 nexuses, 3 of them of one element.
  *   4 Combat      50% = The City cleared, 90% = Awaken the Primordial cleared, 100% = any primordial researched.
  *                 Tier 5 opens with the research.
  *   5 Goals       four goals of 20% each, in any order (placeholders for now: GOALS). Clearing The Core, the last battle, restores
@@ -81,7 +80,7 @@ FE.module(function (FE) {
   const anyPrim = () => FE.PRIMS.some(p => FE.has('p-' + p.id));
   const stat = k => FOR.stat(k) || { buys: 0, ext: 0, best: 0, grows: 0 };
   const crystal = () => IDS.some(k => stat(k).ext > 0) || !!FE.state.layer2;
-  const nexuses = () => FE.bld ? IDS.filter(k => FE.bld.hasNexus(k)).length : 0;
+  const nexuses = () => FE.bld ? FE.bld.nexusTotal() : 0;               // every nexus you own, of any element
   const nexus3 = () => !!FE.bld && IDS.some(k => FE.bld.nexusLvl(k) >= 3);
   function vessel() {                                                              // Tier 1: the best vessel, now or ever
     let p = 0;
@@ -111,8 +110,8 @@ FE.module(function (FE) {
       gate: 'Research any golem in the Echoes tree.' },
     { name: 'Buildings', short: 'Own nexuses: 25% each. Buildings add a little between them.', prog: bldProg, done: () => nexuses() >= 4 && nexus3(),
       marks: [1, 2, 3, 4].map(n => ({ at: n * .25, label: `${n} nex${n === 1 ? 'us' : 'uses'}`, got: () => nexuses() >= n,
-        how: n === 1 ? 'Own a nexus. The first one is free on the building map.' : `Own ${n} nexuses, of any element or level.` })),
-      gate: 'Upgrade any nexus to level 3.' },
+        how: n === 1 ? 'Own a nexus. The first one is free on the building map.' : `Own ${n} nexuses, of any element.` })),
+      gate: 'Own 3 nexuses of one element.' },
     { name: 'Combat', short: 'Clear The City, then Awaken the Primordial, then research a primordial.',
       prog: () => anyPrim() ? 1 : .5 * stretch('golem', 'city') + .4 * stretch('city', 'primordial'), done: anyPrim,
       marks: [{ at: .5, label: mapName('city'), how: clearIt('city'), got: () => cl('city') },
@@ -133,7 +132,7 @@ FE.module(function (FE) {
   function nextStep() {
     const t = tier(); if (t > TIERS.length) return 'The world is restored.';
     const T = TIERS[t - 1], m = T.marks.find(x => !x.got());
-    if (t === 3 && m && nexuses() > 0) return `${m.how} Each building you buy, or nexus upgrade, adds 1-5% up to ${pc(m.at - .01)}.`;
+    if (t === 3 && m && nexuses() > 0) return `${m.how} Each building you buy adds 1-5% up to ${pc(m.at - .01)}.`;
     if (t === 5) return `Finish the goals, in any order (20% each). ${T.gate} It restores the world, whatever the goals show.`;
     return m ? m.how : `${T.gate} That opens Tier ${t + 1}: ${TIERS[t].name}.`;
   }
@@ -246,7 +245,7 @@ FE.module(function (FE) {
     const list = T.marks.map(m => `${pc(m.at)}: ${m.how}`).join('<br>');
     const goals = n === 5 ? GOALS.map((g, j) => `Goal ${j + 1} (20%): ${g.name}`).join('<br>') : '';
     return `<b>Tier ${n}: ${T.name}</b>${T.short}<br>${list || goals}`
-      + (n === 3 ? '<br>Between milestones, each building bought or nexus upgraded adds 1-5%, up to 1% under the next milestone.' : '')
+      + (n === 3 ? '<br>Between milestones, each building bought adds 1-5%, up to 1% under the next milestone.' : '')
       + `<br>${n < TIERS.length ? `To reach Tier ${n + 1}: ${T.gate}` : `${T.gate} It restores the world and wins the game.`}<br>${st}`;
   }
   if (FE.tip) {

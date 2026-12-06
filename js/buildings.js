@@ -40,34 +40,34 @@ FE.module(function (FE) {
   // syn: the building's own synergy (SYN). bulk: the buy x1 / x10 / x50 button applies to it.
   const TYPES = {
     nexus:   { name: 'Elemental Nexus',  tier: 2, size: 2, syn: 'confluence', short: 'nexus',
-               text: 'Makes essence. Owning it opens its element on layer 1. One per element.' },
+               text: 'Makes essence. Owning it opens its element. One per element.' },
     stone:   { name: 'Attunement Stone', tier: 1, el: 'neutral', size: 1, cost: 10, grow: 1.12, bulk: true, syn: 'attune', short: 'stone',
                text: 'A neutral stone. On its own it does nothing: it multiplies the element of each building it touches.' },
     pylon:   { name: 'Conduit Pylon',    tier: 2, el: 'air',   size: 1, cost: 90,  grow: 1.3,  syn: 'relay', short: 'pylon',
-               text: 'Air makes 8% more on layer 1.' },
+               text: 'Air makes 8% more.' },
     amp:     { name: 'Amplifier',        tier: 2, el: 'air',   w: 1, h: 2, cost: 60, grow: 1.4, syn: 'focus', short: 'amplifier', turn: true,
                text: 'Faces one way (the arrows). The building in front of it works 1.2 times as well.' },
     spring:  { name: 'Healing Spring',   tier: 2, el: 'water', size: 1, cost: 80,  grow: 1.5,  syn: 'hospital', short: 'spring',
                text: 'In battle, every unit mends 1% of its health a second (up to 6% from all springs).' },
     drum:    { name: 'Rhythm Drum',      tier: 2, el: 'water', size: 1, cost: 70,  grow: 1.35, syn: 'cadence', short: 'drum',
-               text: 'Water’s momentum can climb 0.2 higher, and drains 12% slower.' },
+               text: 'Water’s Tendings give 0.2x more in all.' },
     totem:   { name: 'Resonance Totem',  tier: 2, el: 'earth', size: 1, cost: 8,   grow: 1.1,  bulk: true, syn: 'chorus', short: 'totem',
-               text: 'Earth makes 2% more on layer 1. Cheap, and made to be bought in bulk.' },
+               text: 'Earth makes 2% more. Cheap, and made to be bought in bulk.' },
     foundry: { name: 'Great Foundry',    tier: 2, el: 'fire',  size: 2, cost: 400, grow: 1.6,  syn: 'bellows', short: 'foundry',
-               text: 'A big hall: fire makes 45% more on layer 1.' },
+               text: 'A big hall: fire makes 45% more.' },
     banner:  { name: 'War Banner',       tier: 2, el: 'fire',  size: 1, cost: 80,  grow: 1.5,  syn: 'forged', short: 'banner',
                text: 'Every unit deals 8% more damage and has 4% more health.' }
   };
   // each building's own synergy: it works when the building touches (shares an edge with) the right partner
   const SYN = {
-    confluence: { name: 'Confluence',     text: 'Touching the nexus of another element: both nexuses make 25% more essence, and both elements make 10% more on layer 1.' },
-    attune:     { name: 'Attunement',     text: 'Each elemental building it touches: that building’s element makes 3% more on layer 1.' },
-    relay:      { name: 'Relay',          text: 'Touching the nexus of another element: that element also makes 8% more on layer 1.' },
+    confluence: { name: 'Confluence',     text: 'Touching the nexus of another element: both nexuses make 25% more essence, and both elements gain 1.1x production.' },
+    attune:     { name: 'Attunement',     text: 'Each elemental building it touches: that building’s element makes 3% more.' },
+    relay:      { name: 'Relay',          text: 'Touching the nexus of another element: that element also makes 8% more.' },
     focus:      { name: 'Focus',          text: 'An amplifier in front of another passes its boost on: a chain boosts the building at its tip once for each amplifier in it.' },
     hospital:   { name: 'Field Hospital', text: 'Each War Banner it touches: every unit has 4% more health.' },
-    cadence:    { name: 'Cadence',        text: 'Touching the nexus of another element: that element’s momentum gets the drum’s boost too.' },
-    chorus:     { name: 'Chorus',         text: 'Each other Resonance Totem it touches: earth makes 1% more on layer 1.' },
-    bellows:    { name: 'Bellows',        text: 'Each Conduit Pylon it touches: fire makes 15% more on layer 1.' },
+    cadence:    { name: 'Cadence',        text: 'Touching the nexus of another element: that element’s Tendings get the drum’s boost too.' },
+    chorus:     { name: 'Chorus',         text: 'Each other Resonance Totem it touches: earth makes 1% more.' },
+    bellows:    { name: 'Bellows',        text: 'Each Conduit Pylon it touches: fire makes 15% more.' },
     forged:     { name: 'Forged Arms',    text: 'Each Great Foundry it touches: every unit deals 4% more damage.' }
   };
   // which synergy a building `a` gets from a building `b` that touches it (or null)
@@ -95,10 +95,10 @@ FE.module(function (FE) {
   // a building's footprint: its width and height in tiles, turned when it faces east or west
   const tw = t => t.w || t.size, th = t => t.h || t.size;
   const dims = b => { const t = TYPES[b.type]; return (b.r | 0) % 2 ? { w: th(t), h: tw(t) } : { w: tw(t), h: th(t) }; };
-  const NEXUS_COST = [0, 120, 700, 4000];               // by how many nexuses you own already (the first one is free)
-  const NEXUS_UP = [0, 600, 2500, 9000];               // upgrade to level 2, 3, 4
-  const NEXUS_MAX = 4, ESS_RATE = .4;
-  const GRID0 = { cols: 9, rows: 7 }, EXPAND = { cost: 40, grow: 2.2, add: 2, max: 25 };
+  const NEXUS_COST = [0, 120, 700, 4000];               // by how many nexuses you own already, of any element (the first one is free)
+  const nexusPrice = n => n < NEXUS_COST.length ? NEXUS_COST[n] : Math.ceil(NEXUS_COST[NEXUS_COST.length - 1] * Math.pow(5.8, n - NEXUS_COST.length + 1));
+  const ESS_RATE = .4;
+  const GRID0 = { cols: 3, rows: 3 }, EXPAND = { cost: 50, grow: 2.2, add: 1, max: 25 };
 
   // ---------------------------------------------------------------- state
   // list: every building owned: { id, type, el, x, y, r, on } (on = placed on the map at x, y; otherwise in the inventory)
@@ -110,10 +110,11 @@ FE.module(function (FE) {
   const B = () => FE.state.bld || (FE.state.bld = blank());
   const placed = () => B().list.filter(b => b.on);
   const priceOf = type => Math.ceil(TYPES[type].cost * Math.pow(TYPES[type].grow, B().bought[type] || 0) * (FE.has('bcheap') ? .85 : 1));
-  const nexusCount = () => IDS.filter(k => B().nexus[k] > 0).length;
+  const nexusN = el => B().list.filter(b => b.type === 'nexus' && b.el === el).length;     // how many nexuses of an element you own (placed or not)
+  const nexusCount = () => B().list.filter(b => b.type === 'nexus').length;                  // ... of every element: the price of the next one
   const open = () => !!(FE.state.layer2 || IDS.some(k => { const st = (FOR.state().stats || {})[k]; return st && st.grows > 0; }));   // a vessel has grown once
-  const elOpen = el => el === 'neutral' || FE.elementOpen(el) || !!B().nexus[el];
-  const lvAmp = el => el === 'neutral' ? 1 : 1 + .5 * Math.max(0, (B().nexus[el] || 1) - 1);   // a nexus upgrade strengthens its element's synergies
+  const elOpen = el => el === 'neutral' || FE.elementOpen(el) || nexusN(el) > 0;
+  const lvAmp = () => 1;                                                                       // (nexuses have no levels: you own more of them instead)
   const label = b => b.type === 'nexus' ? `${cap1(b.el)} Nexus` : TYPES[b.type].name;
 
   // ---------------------------------------------------------------- what the map adds up to (worked out again whenever it changes)
@@ -181,7 +182,7 @@ FE.module(function (FE) {
     const st = oldStats(id), m = FE.unitMult(), r = v => Math.round(v * 10) / 10;
     return { hp: r(st.hp * m.hp), atk: r(st.atk * m.atk) };
   };
-  const nexusRate = b => { const lv = B().nexus[b.el] || 1, t = FOR.state().els[b.el].tier, e = E(); return ESS_RATE * lv * (1 + .25 * t) * e.boost(b) * (1 + (e.ess[b.id] || 0)); };
+  const nexusRate = b => { const t = FOR.state().els[b.el].tier, e = E(); return ESS_RATE * (1 + .25 * t) * e.boost(b) * (1 + (e.ess[b.id] || 0)); };
   const essRate = () => placed().reduce((r, b) => r + (b.type === 'nexus' ? nexusRate(b) : 0), 0) * (FE.has('bess') ? 1.5 : 1);
 
   // ---------------------------------------------------------------- page and styles
@@ -220,7 +221,10 @@ FE.module(function (FE) {
 .bm-cap{display:flex;flex-direction:column;font-size:.85em;line-height:1.25}
 .bm-cap .cost{color:#e9eefc;font-variant-numeric:tabular-nums}.bm-cap .el{color:var(--c);text-transform:capitalize;font-size:.92em}
 .bm-fr.poor .cost{color:#ff9f94}.bm-fr.done .cost{color:#9fe8c0}
-.bm-fr.locked,.bm-fr.poor{cursor:default}.bm-fr.locked .bm-sq img{filter:grayscale(1) brightness(.4)}.bm-fr.locked .bm-sq{border-color:rgba(190,205,255,.2)}
+.bm-fr.locked,.bm-fr.poor{cursor:default}
+@keyframes bm-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-5px)}40%{transform:translateX(5px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
+.bm-fr.deny{animation:bm-shake .4s ease}.bm-fr.deny .bm-sq{border-color:#ff5a4d!important;box-shadow:0 0 16px -2px #ff5a4d,inset 0 0 14px -4px #ff5a4d!important;transition:none}
+.bm-fr{touch-action:manipulation;user-select:none;-webkit-user-select:none}.bm-fr.locked .bm-sq img{filter:grayscale(1) brightness(.4)}.bm-fr.locked .bm-sq{border-color:rgba(190,205,255,.2)}
 .bm-foot{flex:none;max-height:26%;overflow-y:auto;padding-top:8px;border-top:1px solid rgba(170,190,255,.16);scrollbar-width:thin}
 .bm-row{display:flex;align-items:center;gap:6px;padding:0 0 8px}.bm-row .nm{flex:1 1 auto;min-width:0}
 .bm-side button.sm,.bm-pop button,.bm-zoom button{font:inherit;font-size:.9em;color:#e9eefc;background:rgba(255,255,255,.05);border:1px solid rgba(190,205,255,.5);border-radius:6px;padding:2px 9px;cursor:pointer}
@@ -237,7 +241,7 @@ FE.module(function (FE) {
 .bm-card:hover{box-shadow:0 0 14px -4px var(--c)}.bm-card img{width:40px;height:40px;pointer-events:none}.bm-card i{position:absolute;right:5px;top:3px;font-style:normal;color:#fff}
 .bm-ghost{position:fixed;z-index:80;width:52px;height:52px;margin:-26px 0 0 -26px;pointer-events:none;opacity:.85;filter:drop-shadow(0 0 8px #fff)}
 .bm-pop{position:absolute;z-index:10;width:260px;padding:10px 12px;border:1px solid rgba(190,205,255,.5);border-radius:10px;background:rgba(5,8,26,.97);box-shadow:0 0 30px -8px rgba(150,175,255,.8);line-height:1.4;font-size:.9em}
-.bm-pop h5{margin:0 0 4px;font-weight:normal;font-size:1.15em}.bm-pop p{margin:4px 0;color:#aab4d8}.bm-pop .good{color:#9fe8c0}.bm-pop .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bm-pop h5{margin:0 0 4px;font-weight:normal;font-size:1.15em}.bm-pop p{margin:4px 0;color:#aab4d8}.bm-pop .good{color:#9fe8c0}.bm-pop .eff{color:#fff}.bm-pop .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .side-nav{position:absolute;top:50%;z-index:6;transform:translateY(-50%);font:inherit;font-size:.875em;color:#cdd7f5;background:rgba(8,12,30,.55);border:1px solid rgba(190,205,255,.35);border-radius:8px;padding:8px 10px;cursor:pointer;letter-spacing:.04em;text-shadow:0 0 6px #000}
 .side-nav:hover{color:#fff;border-color:#aebcff;box-shadow:0 0 14px -4px #aebcff}.side-nav.left{left:8px}.side-nav.right{right:8px}
 #bm-back{top:auto;bottom:150px;transform:none;right:330px}
@@ -252,7 +256,7 @@ FE.module(function (FE) {
     <aside class="bm-side" id="bm-side">
       <div class="bm-head"><div class="bm-ess"><span id="bm-ess"></span><small id="bm-rate"></small></div><button type="button" class="sm" id="bm-bulk">buy ×1</button></div>
       <div class="bm-shop" id="bm-shop"></div>
-      <div class="bm-foot"><div class="bm-row"><span class="nm" id="bm-map"></span><button type="button" class="sm" id="bm-expand"></button></div><h4>Synergies</h4><div id="bm-syns"></div></div>
+      <div class="bm-foot"><div class="bm-row"><span class="nm" id="bm-map"></span><button type="button" class="sm" id="bm-expand"></button></div><h4>Abilities</h4><div id="bm-syns"></div></div>
     </aside>
     <div class="bm-inv" id="bm-inv"></div>
     <div class="bm-pop" id="bm-pop" hidden></div>
@@ -454,14 +458,21 @@ FE.module(function (FE) {
     if (over && over.closest && over.closest('.bm-inv') && !d.fromInv) { retrieve(d.b); return; }       // dropped back on the inventory
     if (over !== cv) return;
     const dd = dims(d.b), [tx, ty] = toTile(sx - (dd.w - 1) * TS * zoom / 2, sy - (dd.h - 1) * TS * zoom / 2);
+    if (d.shop) {                                                                  // dragged straight from the shop: it is bought only if it lands
+      if (!fits(d.b, tx, ty)) { if (FE.toast) FE.toast('That spot is taken, or off the map.', 1800); return; }
+      const fr = frames[d.shop.id], real = buyFor(d.shop);
+      if (!real) { if (fr) deny(fr.f); return; }
+      real.r = d.b.r | 0; place(real, tx, ty); return;
+    }
     if (!place(d.b, tx, ty)) { if (d.wasR != null) d.b.r = d.wasR; if (FE.toast) FE.toast('That spot is taken, or off the map.', 1800); }
   }
   addEventListener('pointermove', e => { if (drag) moveDrag(e); else if (pan) { ox = pan.ox + e.clientX - pan.x; oy = pan.oy + e.clientY - pan.y; if (Math.abs(e.clientX - pan.x) + Math.abs(e.clientY - pan.y) > 4) pan.moved = true; } });
   addEventListener('pointerup', e => {
-    if (drag) endDrag(e);
+    shopDown = null;
+    if (drag) { if (drag.shop) noClickAt = performance.now(); endDrag(e); }
     if (pan) { cv.classList.remove('pan'); if (!pan.moved) closePop(); pan = null; }
   });
-  addEventListener('pointercancel', () => { drag = null; pan = null; ghost.hidden = true; cv.classList.remove('pan'); });
+  addEventListener('pointercancel', () => { drag = null; pan = null; shopDown = null; ghost.hidden = true; cv.classList.remove('pan'); });
   cv.addEventListener('pointerdown', e => {
     if (e.button) return;
     const r = cv.getBoundingClientRect(), [tx, ty] = toTile(e.clientX - r.left, e.clientY - r.top), b = at(tx, ty);
@@ -473,29 +484,55 @@ FE.module(function (FE) {
   if (FE.tip) FE.tip(cv, () => {
     if (drag || pan || sel || !hoverB) return '';
     const b = hoverB, t = TYPES[b.type];
-    return `<b>${label(b)}</b>${t.text}<br><span class="t-dim">Click for more. Drag to move it.</span>`;
+    return `<b>${label(b)}</b>${t.text}${b.type === 'amp' ? '' : `<span class="tp">${abilityHtml(b, true)}</span>`}<span class="tp t-dim">Click for more. Drag to move it.</span>`;
   }, 'top');
 
   // ---------------------------------------------------------------- the pop-up on a placed building
   const pop = $('bm-pop');
   function closePop() { sel = null; pop.hidden = true; }
   const partners = b => E().links.filter(l => l.a === b);                        // the links of this building's own synergy
+
+  // the actual effect a placed building has right now, one line each: "+3% air", "1.25x essence" ...
+  const pc = v => `+${FE.fmt(Math.round(v * 1000) / 10)}%`;
+  const mx = v => `${+(v).toFixed(2)}x`;
+  function effLines(b) {
+    const e = E(), mine = e.links.filter(l => l.a === b), w = e.boost(b), k = lvAmp(b.el), out = new Map();
+    const add = (key, v) => out.set(key, (out.get(key) || 0) + v);
+    for (const l of mine) {
+      switch (l.syn) {
+        case 'confluence': add('e:essence', CONF_ESS * k); add('p:' + b.el, CONF_PROD * k); break;
+        case 'attune': add('a:' + l.b.el, ATTUNE * w * lvAmp(l.b.el)); break;
+        case 'relay': add('a:' + l.b.el, PYLON_STEP * w * k); break;
+        case 'cadence': add('d:' + l.b.el, w * k * DRUM_CAP); break;
+        case 'hospital': add('a:unit health', HOSPITAL * w * k); break;
+        case 'chorus': add('a:' + b.el, CHORUS * w * k); break;
+        case 'bellows': add('a:' + b.el, BELLOWS * w * k); break;
+        case 'forged': add('a:unit damage', FORGED * w * k); break;
+      }
+    }
+    return [...out].map(([key, v]) => {
+      const [kind, what] = key.split(':');
+      return kind === 'e' || kind === 'p' ? `${mx(1 + v)} ${what}` : kind === 'd' ? `+${+(v).toFixed(2)}x ${what} Tending` : `${pc(v)} ${what}`;
+    });
+  }
+  // "Attunement:" and under it what it does now (the name is hoverable in the pop-up)
+  function abilityHtml(b, hover) {
+    const t = TYPES[b.type], sy = SYN[t.syn], lines = effLines(b);
+    const nm = hover ? `<span class="t-gold">${sy.name}:</span>` : `<b class="syn-k" data-syn="${t.syn}">${sy.name}</b>:`;
+    return nm + (lines.length ? lines.map(x => `<br><span class="eff">${x}</span>`).join('') : '<br><span class="t-dim">Nothing it works with touches it yet.</span>');
+  }
   const nameOf = b => b.type === 'nexus' ? `${b.el} nexus` : TYPES[b.type].name;
   function popHtml(b) {
     const t = TYPES[b.type], sy = SYN[t.syn], mine = partners(b);
     let h = `<h5>${label(b)}</h5><p>${t.text}</p>`;
     if (b.type === 'nexus') {
-      const lv = B().nexus[b.el], can = FE.restore && FE.restore.nexusUp();
-      h += `<p>Level ${lv} of ${NEXUS_MAX}: ${FE.fmt(nexusRate(b))} essence a second. Synergies of ${b.el} buildings ×${lvAmp(b.el).toFixed(1)}.</p>`;
-      if (lv < NEXUS_MAX && !can) h += '<p>Upgrades open when the world reaches restoration Tier 3 (research any golem).</p>';
+      h += `<p>Makes ${FE.fmt(nexusRate(b))} essence a second.</p>`;
     }
     const nb = E().boosts[b.id] || 0;
     if (nb) h += `<p class="good">Amplified by ${nb} amplifier${nb === 1 ? '' : 's'}: ×${E().boost(b).toFixed(2)}.</p>`;
     if (b.type === 'amp') { const l = E().ampLinks.find(x => x.a === b); h += `<p>${l ? `Boosting the ${nameOf(l.t)} in front of it${l.t.type === 'amp' ? ', and so everything it points to' : ''}.` : 'Nothing stands in front of it.'}</p>`; }
-    else h += `<p>Synergy, <b class="syn-k" data-syn="${t.syn}">${sy.name}</b>: ${sy.text}</p>`
-      + (mine.length ? `<p class="good">Now: touching ${mine.map(l => nameOf(l.b)).join(', ')}.</p>` : '<p>No synergy yet: nothing it works with touches it.</p>');
+    else h += `<p>${abilityHtml(b, false)}</p>`;
     h += '<div class="btns">';
-    if (b.type === 'nexus' && B().nexus[b.el] < NEXUS_MAX) { const lv = B().nexus[b.el], ok = FE.restore && FE.restore.nexusUp(); h += `<button type="button" data-a="up" ${!ok || B().essence < NEXUS_UP[lv] ? 'disabled' : ''}>Upgrade: ${FE.fmt(NEXUS_UP[lv])} essence</button>`; }
     if (t.turn) h += '<button type="button" data-a="turn">Turn</button>';
     h += '<button type="button" data-a="take">Take into inventory</button><button type="button" data-a="close">Close</button></div>';
     return h;
@@ -516,7 +553,6 @@ FE.module(function (FE) {
     if (a === 'take') retrieve(b);
     else if (a === 'turn') turnPlaced(b);
     else if (a === 'close') closePop();
-    else if (a === 'up') upgradeNexus(b.el);
   });
 
   // ---------------------------------------------------------------- buying
@@ -530,29 +566,22 @@ FE.module(function (FE) {
   function buy(type, n) {
     const el = TYPES[type].el;
     if (!elOpen(el)) return;
-    let got = 0;
+    let got = 0; const made = [];
     for (let i = 0; i < (n || 1); i++) {
       const c = priceOf(type); if (B().essence < c) break;
-      B().essence -= c; B().bought[type] = (B().bought[type] || 0) + 1; addBuilding(type, el, false); got++;
+      B().essence -= c; B().bought[type] = (B().bought[type] || 0) + 1; made.push(addBuilding(type, el, false)); got++;
     }
     if (got) { if (FE.restore) FE.restore.onBuild(got); if (FE.sfx) FE.sfx('build'); FE.render(); }   // restoration Tier 3: 1-5% each
+    return made;
   }
   function buyNexus(el) {
-    if (B().nexus[el]) return;
-    const c = NEXUS_COST[nexusCount()]; if (B().essence < c) return;
-    B().essence -= c; B().nexus[el] = 1; addBuilding('nexus', el, false);
-    FE.toast(`The ${el} nexus is yours. ${cap1(el)} is open on layer 1, and so are the ${el} buildings. Drag the nexus from the inventory onto the map: it only makes essence there.`, 7000);
+    const c = nexusPrice(nexusCount()); if (B().essence < c) return null;
+    const first = nexusN(el) === 0;
+    B().essence -= c; B().nexus[el] = (B().nexus[el] || 0) + 1; const nb = addBuilding('nexus', el, false);
+    if (first) FE.toast(`The ${el} nexus is yours. ${cap1(el)} is open, and so are the ${el} buildings. Drag the nexus from the inventory onto the map: it only makes essence there.`, 7000);
     if (FE.sfx) FE.sfx('discover');
     FE.render();
-  }
-  function upgradeNexus(el) {
-    const lv = B().nexus[el], c = NEXUS_UP[lv];
-    if (!lv || lv >= NEXUS_MAX || !(FE.restore && FE.restore.nexusUp()) || B().essence < c) return;
-    B().essence -= c; B().nexus[el]++; changed(); popSig = '';
-    if (FE.restore) FE.restore.onBuild(1);                                      // restoration Tier 3: 1-5%
-    FE.toast(`The ${el} nexus is now level ${B().nexus[el]}: more essence, and every ${el} synergy is stronger.`, 5000);
-    if (FE.sfx) FE.sfx('discover');
-    FE.render();
+    return nb;
   }
   const expandCost = () => Math.ceil(EXPAND.cost * Math.pow(EXPAND.grow, B().expands) * (FE.has('bland') ? .5 : 1));
   function expand() {
@@ -586,13 +615,7 @@ FE.module(function (FE) {
   // what a frame says and does right now: { cost (the caption), can (a click would buy), locked, done, owned }
   function frameState(s) {
     const owned = B().list.filter(b => b.type === s.type && b.el === s.el).length;
-    if (s.type === 'nexus') {
-      const lv = B().nexus[s.el];
-      if (!lv) { const c = NEXUS_COST[nexusCount()]; return { cost: `${FE.fmt(c)} essence`, can: B().essence >= c, owned: 0 }; }
-      if (lv >= NEXUS_MAX) return { cost: `level ${lv} (max)`, done: true, owned };
-      const ok = FE.restore && FE.restore.nexusUp(), c = NEXUS_UP[lv];
-      return { cost: ok ? `upgrade: ${FE.fmt(c)}` : `owned · level ${lv}`, can: ok && B().essence >= c, done: !ok, owned };
-    }
+    if (s.type === 'nexus') { const c = nexusPrice(nexusCount()); return { cost: `${FE.fmt(c)} essence`, can: B().essence >= c, owned }; }
     const c = priceOf(s.type), locked = !elOpen(s.el), k = TYPES[s.type].bulk && bulk > 1 ? ` (×${bulk})` : '';
     return { cost: `${FE.fmt(c)} essence${k}`, can: !locked && B().essence >= c, locked, owned };
   }
@@ -603,7 +626,7 @@ FE.module(function (FE) {
     shop.querySelectorAll('.bm-tier').forEach(sec => { const shut = !!B().fold[sec.dataset.tier]; tog(sec, 'shut', shut); const h = sec.querySelector('.bm-th'); if (h.getAttribute('aria-expanded') !== String(!shut)) h.setAttribute('aria-expanded', String(!shut)); });
     for (const id in frames) {
       const fr = frames[id], st = frameState(fr.s);
-      put(fr.cost, st.cost); put(fr.n, fr.s.type !== 'nexus' && st.owned ? `×${st.owned}` : '');
+      put(fr.cost, st.cost); put(fr.n, st.owned ? `×${st.owned}` : '');
       tog(fr.f, 'locked', st.locked); tog(fr.f, 'poor', !st.can && !st.locked && !st.done); tog(fr.f, 'done', !!st.done);
       if (fr.lock.hidden !== !st.locked) fr.lock.hidden = !st.locked;
     }
@@ -615,14 +638,39 @@ FE.module(function (FE) {
     const h = keys.map(k => `<div class="bm-syn ${syn[k] ? 'on' : ''}"><b class="syn-k" data-syn="${k}">${SYN[k].name}</b>${syn[k] ? ` ×${syn[k]}` : ''} · ${Object.keys(TYPES).filter(t => TYPES[t].syn === k).map(t => TYPES[t].name).join(', ')}</div>`).join('');
     if (h !== synSig) { synSig = h; $('bm-syns').innerHTML = h; }
   }
+  // dragging a building straight from the shop onto the map: it looks like dragging from the inventory, and is bought when it is dropped on
+  // a free spot. A frame you can't afford (or that is locked) shakes and flashes red instead.
+  let shopDown = null, noClickAt = 0;
+  function deny(f) {
+    f.classList.remove('deny'); void f.offsetWidth; f.classList.add('deny');
+    clearTimeout(f._dt); f._dt = setTimeout(() => f.classList.remove('deny'), 450);
+  }
+  function buyFor(s) {                                                           // buy one of a shop frame's building; returns it (or null)
+    if (s.type === 'nexus') return buyNexus(s.el);
+    return buy(s.type, 1)[0] || null;
+  }
+  shop.addEventListener('pointerdown', e => {
+    const f = e.target.closest('.bm-fr'); if (!f || e.button || e.pointerType === 'touch') return;
+    const s = frames[f.dataset.id].s, st = frameState(s);
+    shopDown = { s, f, can: !!st.can, x0: e.clientX, y0: e.clientY };
+  });
+  addEventListener('pointermove', e => {
+    if (!shopDown || drag || Math.hypot(e.clientX - shopDown.x0, e.clientY - shopDown.y0) <= 5) return;
+    const d = shopDown; shopDown = null; noClickAt = performance.now();
+    if (!d.can) { deny(d.f); return; }
+    const b = { id: -1, type: d.s.type, el: d.s.el, x: 0, y: 0, r: 0, on: false };
+    startDrag(b, { clientX: d.x0, clientY: d.y0 }, true); drag.shop = d.s; moveDrag(e);
+  });
   side.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.id === 'bm-bulk') bulk = bulk === 1 ? 10 : bulk === 10 ? 50 : 1;
     else if (b.id === 'bm-expand') expand();
     else if (b.dataset.a === 'tier') { const t = b.closest('.bm-tier').dataset.tier; B().fold[t] = !B().fold[t]; FE.save(); }
     else if (b.dataset.a === 'buy') {
-      const s = frames[b.dataset.id].s;
-      if (s.type === 'nexus') { if (B().nexus[s.el]) upgradeNexus(s.el); else buyNexus(s.el); }
+      if (performance.now() - noClickAt < 300) return;                           // the click that ends a drag from the shop is not a purchase
+      const s = frames[b.dataset.id].s, st0 = frameState(s);
+      if (!st0.can) { if (!st0.done) deny(b); return; }                           // can't afford it: the frame shakes and flashes red
+      if (s.type === 'nexus') buyNexus(s.el);
       else buy(s.type, TYPES[s.type].bulk ? bulk : 1);
     }
     renderPage();
@@ -637,13 +685,12 @@ FE.module(function (FE) {
   function frameTip(s) {
     const t = TYPES[s.type], st = frameState(s), sy = SYN[t.syn];
     let h = `<b>${s.type === 'nexus' ? `${cap1(s.el)} Nexus` : t.name}</b><span class="t-dim">Tier ${t.tier} · ${s.el}${t.size === 2 ? ' · 2 × 2 tiles' : t.w ? ' · 1 × 2 tiles' : ''}</span><br>${t.text}`;
-    h += `<br><span class="t-gold">Synergy, ${sy.name}:</span> ${sy.text}`;
+    h += `<span class="tp"><span class="t-gold">${sy.name}:</span> ${sy.text}</span>`;
     if (s.type === 'nexus') {
-      const lv = B().nexus[s.el];
-      if (!lv) h += `<br><span class="t-dim">Opens ${s.el} on layer 1, and the ${s.el} buildings. Each nexus you own makes the next one cost more.</span>`;
-      else if (lv < NEXUS_MAX) h += FE.restore && FE.restore.nexusUp() ? `<br><span class="t-dim">Level ${lv}. Click to upgrade: more essence, and stronger synergies for the ${s.el} buildings.</span>` : `<br><span class="t-dim">Level ${lv}. Upgrades open when the world reaches restoration Tier 3.</span>`;
-    } else if (st.locked) h += `<br><span class="t-bad">Buy the ${s.el} nexus first: it opens the ${s.el} buildings.</span>`;
-    else h += `<br><span class="t-dim">${st.owned ? `You own ${st.owned}. ` : ''}Click to buy${t.bulk && bulk > 1 ? ` up to ${bulk}` : ''}. It goes to the inventory: drag it onto the map.</span>`;
+      const n = nexusN(s.el);
+      h += `<span class="tp t-dim">${n ? `You own ${n}. ` : `Opens ${s.el}, and the ${s.el} buildings. `}Click to buy: it goes to the inventory. Or drag it straight onto the map. Each nexus you own, of any element, makes the next one cost more.</span>`;
+    } else if (st.locked) h += `<span class="tp t-bad">Buy the ${s.el} nexus first: it opens the ${s.el} buildings.</span>`;
+    else h += `<span class="tp t-dim">${st.owned ? `You own ${st.owned}. ` : ''}Click to buy${t.bulk && bulk > 1 ? ` up to ${bulk}` : ''}: it goes to the inventory. Or drag it straight onto the map.</span>`;
     return h;
   }
   if (FE.tip) FE.tip(pop, (el, t) => { const k = t.closest && t.closest('.syn-k'); return k ? synTip(k.dataset.syn) : ''; }, 'top');
@@ -652,7 +699,7 @@ FE.module(function (FE) {
     const sk = t.closest('.syn-k'); if (sk) return synTip(sk.dataset.syn);
     const f = t.closest('.bm-fr'); if (f) return frameTip(frames[f.dataset.id].s);
     if (t.closest('#bm-bulk')) return '<b>Buy in bulk</b>How many attunement stones or resonance totems one click buys: 1, 10 or 50 (as many as you can pay for).';
-    if (t.closest('#bm-expand')) return `<b>Expand the map</b>+${EXPAND.add} tiles each way, up to ${EXPAND.max} × ${EXPAND.max}.`;
+    if (t.closest('#bm-expand')) return `<b>Expand the map</b>+${EXPAND.add} tile${EXPAND.add === 1 ? '' : 's'} each way, up to ${EXPAND.max} × ${EXPAND.max}.`;
     if (t.closest('.bm-th')) return '<b>Tiers</b>Click to fold or open this tier.';
     return '';
   }, 'left');
@@ -674,7 +721,7 @@ FE.module(function (FE) {
 
   function renderPage() {
     const nl = E().links.length + E().ampLinks.length;
-    const sub = `${placed().length} placed · ${nl} synergy link${nl === 1 ? '' : 's'}`;
+    const sub = `${placed().length} placed · ${nl} link${nl === 1 ? '' : 's'}`;
     if ($('bm-sub').textContent !== sub) $('bm-sub').textContent = sub;
     renderShop();
     const ih = invHtml(); if (ih !== invSig) { invSig = ih; const sl = inv.scrollLeft; inv.innerHTML = ih; inv.scrollLeft = sl; }
@@ -703,14 +750,30 @@ FE.module(function (FE) {
     const ctr = b => { const d = dims(b); return [ox + (b.x + d.w / 2) * s, oy + (b.y + d.h / 2) * s]; };
     // synergy links: one line for each pair of buildings that work together, in both buildings' colours, with a pulse running along it
     c.lineCap = 'round';
-    const drawn = new Set();
+    // Each link is "a gets its ability from b", so the dots flow from b INTO a. A pair that works both ways (Confluence, Chorus)
+    // gets two parallel lines, with dots running each way.
+    const GREY = 'rgba(165,170,185,.8)';                                          // an Attunement Stone's bonds are plain grey, not the two elements' colours
+    const pairs = new Map();
     for (const l of E().links) {
       if (drag && drag.moved && (l.a === drag.b || l.b === drag.b)) continue;
-      const key = Math.min(l.a.id, l.b.id) + '-' + Math.max(l.a.id, l.b.id); if (drawn.has(key)) continue; drawn.add(key);
-      const [x1, y1] = ctr(l.a), [x2, y2] = ctr(l.b), g = c.createLinearGradient(x1, y1, x2, y2);
-      g.addColorStop(0, rgba(pal(l.a.el).glow, .75)); g.addColorStop(1, rgba(pal(l.b.el).glow, .75));
-      c.strokeStyle = g; c.lineWidth = Math.max(1.5, 3 * zoom); c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
-      const u = (T * .7 + (l.a.id * 7 + l.b.id) * .13) % 1; c.fillStyle = '#fff'; c.beginPath(); c.arc(x1 + (x2 - x1) * u, y1 + (y2 - y1) * u, Math.max(1.5, 2.5 * zoom), 0, TAU); c.fill();
+      const lo = l.a.id < l.b.id ? l.a : l.b, hi = lo === l.a ? l.b : l.a, key = lo.id + '-' + hi.id;
+      let q = pairs.get(key); if (!q) pairs.set(key, q = { lo, hi, up: false, down: false });
+      if (l.a === hi) q.up = true; else q.down = true;                           // up: dots run lo -> hi, down: hi -> lo
+    }
+    for (const q of pairs.values()) {
+      const [x1, y1] = ctr(q.lo), [x2, y2] = ctr(q.hi), len = Math.hypot(x2 - x1, y2 - y1) || 1, nx = -(y2 - y1) / len, ny = (x2 - x1) / len;
+      const both = q.up && q.down, off = both ? Math.max(3, 4.5 * zoom) : 0, seed = (q.lo.id * 7 + q.hi.id) * .13;
+      const lanes = both ? [[-off, true], [off, false]] : [[0, q.up]];            // [sideways offset, dots run lo -> hi]
+      for (const [o, fwd] of lanes) {
+        const ax = x1 + nx * o, ay = y1 + ny * o, bx = x2 + nx * o, by = y2 + ny * o, g = c.createLinearGradient(ax, ay, bx, by);
+        g.addColorStop(0, rgba(pal(q.lo.el).glow, .75)); g.addColorStop(1, rgba(pal(q.hi.el).glow, .75));
+        c.strokeStyle = q.lo.type === 'stone' || q.hi.type === 'stone' ? GREY : g; c.lineWidth = Math.max(1.5, (both ? 2 : 3) * zoom); c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke();
+        c.fillStyle = '#fff';
+        for (const ph of [0]) {
+          const u0 = (T * .7 + seed + ph) % 1, u = fwd ? u0 : 1 - u0;
+          c.beginPath(); c.arc(ax + (bx - ax) * u, ay + (by - ay) * u, Math.max(1.5, 2.5 * zoom), 0, TAU); c.fill();
+        }
+      }
     }
     for (const b of placed()) {                                                  // the buildings
       if (drag && drag.b === b && drag.moved) continue;
@@ -741,7 +804,7 @@ FE.module(function (FE) {
           for (const l of linksOf(placed().filter(o => o !== drag.b).concat([ghostB]))) {
             if (l.a !== ghostB && l.b !== ghostB) continue;
             const o = l.a === ghostB ? l.b : l.a; if (seen.has(o)) continue; seen.add(o);
-            const [x2, y2] = ctr(o); c.strokeStyle = rgba(pal(o.el).glow, .85); c.beginPath(); c.moveTo(ox + (tx + n / 2) * s, oy + (ty + m / 2) * s); c.lineTo(x2, y2); c.stroke();
+            const [x2, y2] = ctr(o); c.strokeStyle = o.type === 'stone' || ghostB.type === 'stone' ? 'rgba(165,170,185,.85)' : rgba(pal(o.el).glow, .85); c.beginPath(); c.moveTo(ox + (tx + n / 2) * s, oy + (ty + m / 2) * s); c.lineTo(x2, y2); c.stroke();
           }
           c.setLineDash([]);
         }
@@ -756,7 +819,7 @@ FE.module(function (FE) {
     const s = FE.state; if (!s.cur) return;
     const b = B();
     if (open() && !b.given) {                                                     // the first nexus is free, on the map, when the map opens
-      const el = FOR.home(); b.given = true; b.nexus[el] = Math.max(1, b.nexus[el]); addBuilding('nexus', el, true);
+      const el = FOR.home(); b.given = true; addBuilding('nexus', el, true);
       setTimeout(() => FE.toast(`The ${FOR.vname(el, 1)} has grown, and a ${el} nexus has risen on the building map, left of this layer. It makes essence for new buildings.`, 6400), 2600);
     }
     const r = essRate() * dt; b.essence += r; b.made += r;
@@ -782,8 +845,9 @@ FE.module(function (FE) {
   // ---------------------------------------------------------------- the interface the rest of the game uses
   FE.bld = {
     has: type => placed().some(b => b.type === type),
-    hasNexus: el => !!(FE.state.bld && FE.state.bld.nexus[el] > 0),
-    nexusLvl: el => B().nexus[el] || 0,
+    hasNexus: el => !!FE.state.bld && nexusN(el) > 0,
+    nexusLvl: el => nexusN(el),                       // (kept for restore.js: how many of that nexus you own)
+    nexusTotal: () => nexusCount(),
     essence: () => B().essence,
     spend: n => { if (B().essence < n) return false; B().essence -= n; FE.render(); return true; },
     addEssence: n => { B().essence += n; },

@@ -15,6 +15,7 @@
 #tipbox b { display: block; margin-bottom: 2px; font-weight: normal; font-size: 1.08em; letter-spacing: .04em; color: #fff; }
 #tipbox b::first-letter { text-transform: uppercase; }
 #tipbox kbd { margin-left: .35em; padding: 0 .42em; font: inherit; font-size: .78em; color: #aebcff; border: 1px solid rgba(190, 205, 255, .45); border-radius: 4px; vertical-align: .08em; }
+#tipbox .tp { display: block; margin-top: .85em; }
 #tipbox .t-dim { color: #8d9bc4; } #tipbox .t-good { color: #9fe8c0; } #tipbox .t-bad { color: #ff9f94; } #tipbox .t-gold { color: #ffd36b; }
 
 /* a build card shows its name, its price and its fusion dots; what it does is hover info */
@@ -129,3 +130,6 @@ body[data-view="2"] .tier-label { box-sizing: border-box; padding-right: 104px; 
 
 /* the left column of the army page scrolls when it is taller than the window (Jerry) */
 .l2-left { overflow-y: auto; }
+
+.card-note .fx { color: #e9eefc; }
+.card-note .sep { opacity: .45; margin: 0 .35em; }

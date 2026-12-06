@@ -10,8 +10,6 @@
  * Clicking does not gather. Every click adds momentum (MOM), and momentum multiplies the passive production of the element
  * you are looking at. It drains away when you stop. The vessel itself makes a small trickle (BASE_RATE), so there is always
  * something for momentum to multiply. Each element plays a little differently (TRAITS).
- * Each element also has a pair of conversion builds: the refiner turns the element into its own gem form, and the catalyst
- * turns those gems back into much more of the element (REFINE).
  *
  * You start with one element. The others open on layer 1 when you own their elemental nexus (buildings.js, layer 2).
  *
@@ -31,9 +29,8 @@ FE.module(function (FE) {
 
   // ---------------------------------------------------------------- state
   // up[build] = how many you own of each fusion level: [base, fused, fused twice, fused three times]. fu[build] = fusions made so far.
-  // gems = the element's own gem form (made by the refiner, spent by the catalyst).
-  const BUILDS = ['res', 'gath', 'harm', 'eng', 'ref', 'cat'];
-  const blankEl = () => ({ count: 0, tier: 0, gems: 0, up: Object.fromEntries(BUILDS.map(b => [b, [0, 0, 0, 0]])), fu: Object.fromEntries(BUILDS.map(b => [b, 0])) });
+  const BUILDS = ['gath', 'harm', 'eng', 'manip', 'expa'];   // manip and expa never evolve
+  const blankEl = () => ({ count: 0, tier: 0, tend: 0, prog: 0, up: Object.fromEntries(BUILDS.map(b => [b, [0, 0, 0, 0]])) });
   // stats: what each element has done, ever (an extinguish does not clear it). The restoration bar (restore.js) reads it.
   const blankStats = () => Object.fromEntries(IDS.map(k => [k, { buys: 0, ext: 0, best: 0, grows: 0 }]));
   const blank = () => ({ cur: null, home: null, seen: {}, els: Object.fromEntries(IDS.map(k => [k, blankEl()])), stats: blankStats(), ext: 0, buys: 0 });
@@ -48,48 +45,68 @@ FE.module(function (FE) {
   // 3 minutes while clicking and 9 minutes without a click.
   const TIER_COST = [1200, 50000, 2500000], MAX_T = 3, EXT_MIN = 2;              // what a vessel costs to grow; the lowest tier that can be extinguished
   const tierCost = t => t >= MAX_T ? null : TIER_COST[t];
-  const yieldOf = t => (t >= 3 ? 3 : 1) * (FE.has('dbl') ? 2 : 1);              // crystals an extinguished vessel gives
+  const yieldOf = t => (t >= EXT_MIN ? Math.pow(5, t - EXT_MIN) : 1) * (FE.has('dbl') ? 2 : 1);              // crystals an extinguished vessel gives
   // the builds of this layer: [base cost, growth per buy, shown once you hold this many]
   const UPS = {
-    res:  { base: 12,   grow: 2.1,  show: 0 },       // momentum: each one raises how far momentum can multiply production
     gath: { base: 25,   grow: 1.24, show: 10 },      // +1 per second each
     harm: { base: 300,  grow: 3,    show: 150 },     // all production +50% each
     eng:  { base: 1500, grow: 1.32, show: 700 },     // +30 per second each
-    ref:  { base: 6000, grow: 1.5,  show: 3000 },    // the refiner: turns the element into gems
-    cat:  { base: 9000, grow: 1.55, show: 3000, gems: true }   // the catalyst: turns gems back into much more of the element (shown once you hold a gem)
+    manip: { base: 1000, grow: 10,  show: 500 },     // Manipulation: doubles the click speed of Tending progress; 10x dearer each
+    expa: { base: 0,    grow: 1,    show: 0 }        // Natural Reinforcement: doubles the passive Tending progress; needs 2 more Harmony than the last
   };
   const BASE_RATE = 1;                              // the vessel itself makes this much per second, before multipliers
   // ---- momentum: every click adds `add`, it drains by `decay` a second, and full momentum multiplies production by 1 + cap.
   // Clicking never makes anything by itself. Holding the mouse or the space bar clicks ten times a second (one click per FE.HOLD_MS,
   // however many keys and buttons are down), which fills it in a few seconds (add x 10 is more than decay). Stop and it is gone in a second or two. ----
   // (cap grows with the momentum build: MOM_CAP + MOM_STEP per base unit, plus rhythm drums on the map (buildings.js), times the element's own cap)
-  const MOM_CAP = 1.5, MOM_STEP = .1;
+  // ---- (replaced) Tending: the ring round the vessel is progress toward building a Tending, a permanent +0.2x production boost.
+  // The first one costs TEND_BASE progress and each costs double the last. The ring fills passively at PASSIVE_RATE a second, and at
+  // CLICK_RATE while you are clicking. A click and a hold are the same thing: a click counts as holding for the next CLICK_WINDOW seconds.
+  // Every TEND_EVO Tendings the upgrade evolves (Tending > Practiced Hand > Steady Craft > Mastery > Mastery* > Mastery** ...) and doubles what each one gives. ----
+  const TEND_BASE = 100, CLICK_RATE = 20, PASSIVE_RATE = CLICK_RATE / 10, CLICK_WINDOW = .5, TEND_STEP = .2, TEND_EVO = 8;
+  const TEND_NAMES = ['Tending', 'Practiced Hand', 'Steady Craft', 'Mastery'];
+  // 5 s of clicking, then 10, 20, 35, 55... (the step grows by 5 s each time: quadratic), and every evolution doubles it
+  const tendCost = n => TEND_BASE * (1 + n * (n + 1) / 2) * Math.pow(2, Math.floor(n / TEND_EVO));
+  const tendTier = n => Math.floor(n / TEND_EVO);
+  const tendName = t => t < TEND_NAMES.length ? TEND_NAMES[t] : TEND_NAMES[TEND_NAMES.length - 1] + '*'.repeat(t - TEND_NAMES.length + 1);
+  const tendEach = n => TEND_STEP * Math.pow(2, tendTier(n));                        // what each Tending gives right now
   // ---- what makes each element different ----
   //   fire   burns hot: clicks push momentum high, but it drains fast
   //   water  flows: momentum drains slowly, and its catalyst pays more for every pearl
   //   earth  is steady: everything it makes is worth more, but momentum matters less
   //   air    is quick: its builds are cheaper and its refiner works faster
   const TRAITS = {
-    fire:  { add: .14, decay: .6,  cap: 1.5, prod: 1,    cost: 1,   ref: 1,   cat: 1,    text: 'Fire burns hot: clicks push momentum higher than any other element, but it drains fast.' },
-    water: { add: .06, decay: .25, cap: 1,   prod: 1,    cost: 1,   ref: 1,   cat: 1.35, text: 'Water flows: momentum drains slowly, and its catalyst pays more for every pearl.' },
-    earth: { add: .07, decay: .4,  cap: .7,  prod: 1.35, cost: 1,   ref: 1,   cat: 1,    text: 'Earth is steady: everything it makes is worth more, but momentum matters less.' },
+    fire:  { add: .14, decay: .6,  cap: 1.5, prod: 1,    cost: 1,   ref: 1,   cat: 1,    text: 'Fire burns hot and bright.' },
+    water: { add: .06, decay: .25, cap: 1,   prod: 1,    cost: 1,   ref: 1,   cat: 1.35, text: 'Water flows, and always finds a way down.' },
+    earth: { add: .07, decay: .4,  cap: .7,  prod: 1.35, cost: 1,   ref: 1,   cat: 1,    text: 'Earth is steady: everything it makes is worth more.' },
     air:   { add: .08, decay: .4,  cap: 1,   prod: 1,    cost: .85, ref: 1.4, cat: 1,    text: 'Air is quick: its builds are cheaper and its refiner works faster.' }
   };
-  // ---- the conversion pair: a refiner takes `take` of the element a second (times its multiplier) and makes one gem for every
-  // `ratio`; a catalyst spends `use` gems a second (times the multiplier) and pays `ratio` x `gain` of the element for each one ----
-  // A refiner can only divert a share of what the element makes (REF_SHARE), never the stock you hold: so a refiner bought too early
-  // can slow you down, but can never stop you buying something else.
-  const REFINE = { take: 20, ratio: 10, use: 2, gain: 2.5 }, REF_SHARE = .5;
-  const GEM = { fire: 'cinders', water: 'pearls', air: 'zephyrs', earth: 'geodes' };
-
-  // ---- fusing builds ----
-  // Buy a build FUSE_N times and those purchases fuse into one enhanced variant worth FUSE_V base units (FUSE_N alone would be 8: the
-  // extra is the reward for fusing). FUSE_N enhanced variants fuse again, up to LV_MAX. Fusing sets the base count back to zero, so the
-  // base build is cheap to buy again: its price rises with the count in the current batch, and by CSTEP for every fusion made so far.
-  // That way a build you neglect is always the cheapest way to grow, and no build ever stops mattering.
-  const FUSE_N = 8, FUSE_V = 12, CSTEP = 2, LV_MAX = 3, HARM_STEP = .5;
+  // ---- evolving builds ----
+  // Every build keeps one purchase count. Each EVO[b] purchases it evolves into its next name (four names, then a star per further evolution),
+  // and every one you own then gives twice as much (a Tending the same, see TEND_EVO). The price keeps growing with the total count.
+  const EVO = { gath: 5, eng: 5, harm: 4 }, HARM_STEP = .5;
   const MODS = { prod: () => 1, click: () => 1, onClick() {}, onGain() {}, onBuy() {}, onFuse() {}, onGrow() {} };       // forestplay.js hooks in here
-  const lvE = (b, k) => { const n = fe(k).up[b]; return n[0] + n[1] * FUSE_V + n[2] * FUSE_V * FUSE_V + n[3] * FUSE_V * FUSE_V * FUSE_V; };   // the build as a number of base units
+  const cnt = (b, k) => {                                    // purchases of a build (older saves fused them: fold those back in)
+    let u = fe(k).up[b]; if (!u) u = fe(k).up[b] = [0, 0, 0, 0];
+    if (u[1] || u[2] || u[3]) { u[0] += u[1] * 8 + u[2] * 64 + u[3] * 512; u[1] = u[2] = u[3] = 0; }
+    return u[0];
+  };
+  const evoOf = b => b === 'res' ? TEND_EVO : EVO[b];
+  const evoTier = (b, k) => EVO[b] ? Math.floor(cnt(b, k) / EVO[b]) : 0;
+  const lvE = (b, k) => cnt(b, k) * Math.pow(2, evoTier(b, k));                  // the build as a number of base units (evolving doubles each)
+  const evoNear = b => { const n = cnt(b), e = EVO[b]; return !!e && e - n % e <= 2; };
+  const manipX = k => Math.pow(2, cnt('manip', k)), expaX = k => Math.pow(2, cnt('expa', k));     // click speed and passive speed of Tending progress
+  // a time in seconds as words: 8.5 s, 3 min 20 s, 2 h 5 min, 1 d 4 h, 12 y 40 d
+  const durText = sec => {
+    if (!isFinite(sec)) return '--';
+    if (sec < 60) return `${FE.fmt(Math.round(sec * 10) / 10)} s`;
+    const two = (a, an, b, bn) => `${a} ${an}` + (b ? ` ${b} ${bn}` : '');
+    const m = Math.round(sec / 60); if (m < 60) { const s2 = Math.round(sec % 60); return two(Math.floor(sec / 60), 'min', s2 === 60 ? 0 : s2, 's'); }
+    const h = Math.floor(sec / 3600); if (h < 24) return two(h, 'h', Math.round(sec % 3600 / 60) % 60, 'min');
+    const d = Math.floor(sec / 86400); if (d < 365) return two(d, 'd', Math.round(sec % 86400 / 3600) % 24, 'h');
+    return two(Math.floor(d / 365), 'y', d % 365, 'd');
+  };
+  const harmNeed = k => 2 * (cnt('expa', k) + 1);                                                    // Harmony an Expansion needs: 2, 4, 6...
 
   // which elements are open on this layer: the one you started with, and every element whose nexus you own (buildings.js)
   const home = () => F().home || F().cur;
@@ -97,38 +114,37 @@ FE.module(function (FE) {
   FE.elementOpen = unlocked;
 
   // momentum (0 .. 1): what clicking has built up. It is not saved: it is the player's hands on the vessel right now.
-  let mom = 0, momV = 0;                                    // momV: what is drawn and shown, which follows mom smoothly
+  let momV = 0, ringV = 0, activeLeft = 0, clickMul = 1;    // momV: 0..1 how \"excited\" the vessel looks (clicking); ringV: the drawn fill of the Tending ring; activeLeft: seconds of click-boost left
+  const live = () => (held.size || activeLeft > 0) ? 1 : 0;
   const bm = k => (FE.bldMom ? FE.bldMom(k) : { cap: 0, slow: 1 });                  // rhythm drums on the building map: a higher cap, a slower drain
-  const momCap = k => (MOM_CAP + MOM_STEP * lvE('res', k) + bm(k).cap) * TRAITS[k].cap;
-  const momMult = k => k === F().cur ? 1 + mom * momCap(k) : 1;
+  const tendOf = k => {                                     // how many Tendings an element has (older saves bought them as 'res' builds)
+    const e = fe(k);
+    if (e.tend == null) { const u = e.up.res; e.tend = u ? u[0] + u[1] * 8 + u[2] * 64 + u[3] * 512 : 0; delete e.up.res; }
+    if (e.prog == null) e.prog = 0;
+    return e.tend;
+  };
+  const tendBoost = k => { const n = tendOf(k); return n * tendEach(n) + bm(k).cap; };   // drums still add to it
+  const momMult = k => 1 + tendBoost(k);                    // always on, for every element
   // what multiplies an element's production: its vessel, harmony, its trait, the echo skill, quest rewards (MODS), buildings and
   // their synergies (FE.bldMult, buildings.js), and momentum (only on the element you are looking at)
   const mult = k => Math.pow(FE.STAR_MULT, fe(k).tier) * (1 + HARM_STEP * lvE('harm', k)) * TRAITS[k].prod * (FE.has('prod') ? 2 : 1) * MODS.prod(k)
     * (FE.bldMult ? FE.bldMult(k) : 1) * momMult(k);
   const baseRate = k => BASE_RATE + lvE('gath', k) * FE.GATHER_RATE + lvE('eng', k) * FE.ENGINE_RATE;
   const rate = k => unlocked(k) ? baseRate(k) * mult(k) : 0;
-  // what the conversion pair does right now, per second: { take: element in, gems: gems made, use: gems spent, out: element made }
-  function flow(k) {
-    const e = fe(k), inc = rate(k), m = inc ? mult(k) : 0, T = TRAITS[k];
-    const take = Math.min(lvE('ref', k) * REFINE.take * T.ref * m, inc * REF_SHARE), use = lvE('cat', k) * REFINE.use * m;
-    return { take, gems: take / REFINE.ratio, use, out: use * REFINE.ratio * REFINE.gain * T.cat, e };
-  }
   // the extra production that full momentum would add, per second (shown on the stores and read by forestplay.js)
-  const clickGain = () => { const k = F().cur; return baseRate(k) * mult(k) / momMult(k) * momCap(k); };
-  const upCost = b => Math.ceil(UPS[b].base * Math.pow(UPS[b].grow, fe().up[b][0]) * Math.pow(CSTEP, fe().fu[b]) * (b === 'gath' || b === 'eng' ? TRAITS[F().cur].cost : 1));
+  const clickGain = () => 0;                                                              // clicking no longer adds production by itself (it builds Tendings)
+  const upCost = b => Math.ceil(UPS[b].base * Math.pow(UPS[b].grow, cnt(b)) * (EVO[b] ? Math.pow(2, evoTier(b)) : 1) * (b === 'gath' || b === 'eng' ? TRAITS[F().cur].cost : 1));
   const FNAMES = { gath: { air: ['draft', 'breeze', 'gust', 'gale'], water: ['trickle', 'brook', 'stream', 'river'], earth: ['digger', 'dig crew', 'burrow', 'deep warren'], fire: ['ember', 'ember bed', 'hearth', 'forge heart'] },
                    eng: { air: ['chimney', 'flue', 'wind tunnel', 'cyclone'], water: ['spring', 'waterwheel', 'millrace', 'reservoir'], earth: ['quarry', 'open pit', 'deep shaft', 'great mine'], fire: ['bellows', 'forge', 'furnace', 'blast furnace'] },
-                   ref: { air: ['condenser', 'cold coil', 'frost still', 'sky still'], water: ['still', 'pearl bed', 'oyster reef', 'pearl deep'], earth: ['smelter', 'crucible', 'geode kiln', 'deep forge'], fire: ['kiln', 'cinder pit', 'ash furnace', 'cinder engine'] },
-                   cat: { air: ['wind chime', 'chime tower', 'storm bell', 'tempest choir'], water: ['font', 'fountain', 'tide font', 'great font'], earth: ['geode press', 'stone mill', 'grinding hall', 'world press'], fire: ['crucible', 'flame altar', 'cinder heart', 'sun altar'] },
-                   res: ['tending', 'practiced hand', 'steady craft', 'mastery'], harm: ['harmony', 'accord', 'communion', 'unity'] };
-  const nm = (b, el, t) => b === 'res' || b === 'harm' ? FNAMES[b][t] : FNAMES[b][el][t];
-  const gemName = el => GEM[el];
-  // add n base units of a build, fusing whatever is full; returns the level of the highest fusion made (0 = none)
+                   harm: { air: ['Harmony of Air', 'Harmony of Winds', 'Harmony of the Skies', 'Harmony of the Heavens'], water: ['Harmony of Water', 'Harmony of Tides', 'Harmony of the Seas', 'Harmony of the Deep'],
+                           earth: ['Harmony of Earth', 'Harmony of Stone', 'Harmony of Mountains', 'Harmony of the World'], fire: ['Harmony of Fire', 'Harmony of Flames', 'Harmony of the Inferno', 'Harmony of the Sun'] } };
+  const tc = w => w.replace(/(^|\s)(?!of\b|the\b)(\w)/g, (m, a, c) => a + c.toUpperCase());   // Title Case, for the cards
+  const nm = (b, el, t) => b === 'res' ? tendName(t) : b === 'manip' ? el + ' manipulation' : b === 'expa' ? 'natural reinforcement' : FNAMES[b][el][Math.min(t, 3)] + '*'.repeat(Math.max(0, t - 3));
+  // add n purchases of a build; returns the tier it evolved into (0 = it did not evolve)
   function addUnits(b, n) {
-    const e = fe(), u = e.up[b]; let hi = 0;
-    u[0] += n;
-    for (let t = 0; t < LV_MAX; t++) while (u[t] >= FUSE_N) { u[t] -= FUSE_N; u[t + 1]++; e.fu[b]++; hi = Math.max(hi, t + 1); MODS.onFuse(b, t + 1); }
-    return hi;
+    const e = fe(), t0 = evoTier(b); cnt(b); e.up[b][0] += n;
+    const t1 = evoTier(b); for (let t = t0 + 1; t <= t1; t++) MODS.onFuse(b, t);
+    return t1 > t0 ? t1 : 0;
   }
   const VNAME = { fire: ['small fire', 'campfire', 'bonfire', 'roaring pyre'], water: ['puddle', 'pool', 'pond', 'spring'],
                   air: ['steam vent', 'hot vent', 'geyser', 'great geyser'], earth: ['dirt patch', 'mound', 'cairn', 'stone heap'] };
@@ -154,7 +170,7 @@ FE.module(function (FE) {
 #fz-cond{position:absolute;left:50%;top:80%;transform:translateX(-50%);width:min(440px,var(--free,440px));text-align:center;z-index:2;pointer-events:auto}
 .fz-bar{height:5px;border:1px solid var(--c,#fff);margin:6px 0 10px;overflow:hidden}.fz-bar>i{display:block;height:100%;width:0;background:var(--c,#fff);transition:width .2s ease}
 #fz-info{font-size:.875em;color:#aab4d8;font-variant-numeric:tabular-nums}
-#fz-mult{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;font-size:1.7em;letter-spacing:.05em;color:var(--c,#fff);font-variant-numeric:tabular-nums;text-shadow:0 0 12px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.9)}
+#fz-mult{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;font-size:2.8em;letter-spacing:.05em;text-align:center;line-height:1.15;color:var(--c,#fff);font-variant-numeric:tabular-nums;text-shadow:0 0 12px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.9)}#fz-mult small{display:block;font-size:calc(1em / 2.8);letter-spacing:normal;line-height:1.3;color:#e9eefc}#fz-mult .fuse-dots{letter-spacing:.14em;color:var(--c,#aebcff)}
 #pageF .game-title{color:var(--c,#e9eefc);text-shadow:0 0 18px rgba(0,0,0,.8),0 0 22px color-mix(in srgb,var(--c,#fff) 45%,transparent)}#pageF .goal{color:#b8c2e2;text-shadow:0 0 10px rgba(0,0,0,.9)}#pageF .goal.ready{color:#fff}
 #pageF .tab,#pageF .box,#pageF .upgrades,#pageF .store{background:rgba(8,11,20,.88)}#pageF .card{background:rgba(8,11,20,.9)}
 #pages[data-view="0"] #page2{transform:translateY(-100%)}
@@ -171,7 +187,7 @@ FE.module(function (FE) {
       <nav class="tabs" id="fz-tabs" role="tablist" aria-label="elements"></nav>
       <div class="stage" id="fz-stage">
         <button id="fz-btn" type="button" aria-label="gather"></button>
-        <div id="fz-mult" role="status" aria-label="momentum multiplier"></div>
+        <div id="fz-mult" role="status" aria-label="production multiplier from Tendings"></div>
         <div id="fz-cond"><div id="fz-info"></div><div class="fz-bar" aria-hidden="true"><i id="fz-fill"></i></div>
           <div class="cond-btns"><button class="el wide" id="fz-grow" type="button"></button><button class="el wide collapse" id="fz-ext" type="button" hidden></button></div></div>
       </div>
@@ -437,7 +453,7 @@ FE.module(function (FE) {
   const T1 = 1.5;
   function applyExt() {
     const s = FE.state, f = F(), el = f.cur, e = fe(), n = yieldOf(e.tier), first = !s.layer2;
-    s.crystals[el] += n; s.layer2 = true; f.els[el] = blankEl(); f.ext++; vt = 0; mom = 0;
+    s.crystals[el] += n; s.layer2 = true; f.els[el] = blankEl(); f.ext++; vt = 0; ringV = 0; activeLeft = 0;
     const st = (f.stats || (f.stats = blankStats()))[el]; st.ext++; st.best = Math.max(st.best, e.tier);
     FE.save();
     return { n, first, el };
@@ -462,10 +478,11 @@ FE.module(function (FE) {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     if (FE.view !== 0 || document.hidden || !F().cur || !size()) return;
     T += dt; kick = Math.max(0, kick - dt * 3); flash = Math.max(0, flash - dt * 1.4);
-    momV += (mom - momV) * Math.min(1, dt * (mom > momV ? 10 : 7));
-    if (Math.abs(mom - momV) < .0005) momV = mom;
-    const el = F().cur, e = fe();
-    txt($('fz-mult'), `×${(1 + momV * momCap(el)).toFixed(3)}`);
+    momV += (live() - momV) * Math.min(1, dt * (live() > momV ? 10 : 5));
+    const el = F().cur, e = fe(), tn = tendOf(el), tfr = clamp((e.prog || 0) / tendCost(tn), 0, 1);
+    if (tfr < ringV - .3) ringV = 0;                                                         // a Tending was just finished: the ring starts over
+    ringV += (tfr - ringV) * Math.min(1, dt * 14);
+    put($('fz-mult'), `${(1 + tendBoost(el)).toFixed(1)}x<small>${tendName(tendTier(tn))} \u00d7${tn} \u00b7 +${tendEach(tn).toFixed(1)}x each</small><small class="fuse-dots">${'\u25cf'.repeat(tn % TEND_EVO)}${'\u25cb'.repeat(TEND_EVO - tn % TEND_EVO)}</small>`);
     let exA = 1, dim = 0;
     if (ex) {
       ex.t += dt;
@@ -509,12 +526,15 @@ FE.module(function (FE) {
       VESSEL[el](c, I * (ex && !ex.applied ? Math.max(.25, exA) : 1) * (1 + .12 * momV), Math.max(kick, momV * .35), tier);
       c.restore();
     }
-    if (momV > .01 && !ex) {                                                                  // momentum: a ring round the vessel that fills as you click
+    if (!ex) {                                                                                // progress to the next Tending: a ring round the vessel
       const R = 118 * sz;
       c.save(); c.translate(VX, VY - 6 * sz); c.lineWidth = 3; c.lineCap = 'round';
       c.strokeStyle = 'rgba(190,205,255,.12)'; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.stroke();
-      c.strokeStyle = rgba(p.glow, .5 + .4 * momV); c.shadowColor = p.glow; c.shadowBlur = 10 * momV;
-      c.beginPath(); c.arc(0, 0, R, -Math.PI / 2, -Math.PI / 2 + TAU * momV); c.stroke(); c.restore();
+      if (ringV > .002) {
+        c.strokeStyle = rgba(p.glow, .6 + .3 * momV); c.shadowColor = p.glow; c.shadowBlur = 6 + 8 * momV;
+        c.beginPath(); c.arc(0, 0, R, -Math.PI / 2, -Math.PI / 2 + TAU * ringV); c.stroke();
+      }
+      c.restore();
     }
     const cost = tierCost(e.tier), ready = !ex && cost != null && e.count >= cost;
     if (ready) {                                                                             // brimming: a pulsing ring and glints, the sign that it can grow
@@ -552,22 +572,26 @@ FE.module(function (FE) {
     const cd = $('fz-cond'), ct = (VY + 78 * sz + 6) + 'px';
     if (cd.style.top !== ct) cd.style.top = ct;
     if (cd.style.left !== L) cd.style.left = L;
-    const mu = $('fz-mult'), mt = (VY - 128 * sz) + 'px';                                   // the multiplier: always on show, just above the vessel's ring
+    const mu = $('fz-mult'), mt = Math.max(52, VY - 124 * sz - 56) + 'px';                      // the multiplier: always on show, clear above the vessel's ring
     if (mu.style.top !== mt) mu.style.top = mt;
     if (mu.style.left !== L) mu.style.left = L;
   }
 
   // ---------------------------------------------------------------- what the player does
-  // a click adds momentum; it gathers nothing by itself
+  // a click counts as holding for the next CLICK_WINDOW seconds (see advance); it gathers nothing by itself
   // One click at most every MIN_GAP ms, whatever made it: the mouse, the space bar, a letter key and the keyboard press of the button can all
   // be going at once, and together they must not click faster than holding one of them does.
-  let lastG = 0;
+  let lastG = 0, lastClick = 0;
   const MIN_GAP = FE.HOLD_MS * .8;
   function gather(x, y) {
     if (FE.view !== 0 || busy() || ex || !F().cur) return;
-    const now = performance.now(); if (now - lastG < MIN_GAP) return; lastG = now;
-    const el = F().cur, T0 = TRAITS[el];
-    mom = Math.min(1, mom + T0.add * MODS.click()); kick = Math.min(1, kick + .3); MODS.onClick();
+    // The ring fills while you keep clicking and stops when you stop: each click keeps it filling for about as long as the gap since the
+    // previous click (a little more), so steady clicking at any speed is continuous, and it halts within a beat of your last click.
+    const t = performance.now(), gap = (t - lastClick) / 1000; lastClick = t;
+    activeLeft = Math.max(activeLeft, gap < .8 ? clamp(gap * 1.15, .12, .6) : .15); clickMul = MODS.click();
+    const now = t; if (now - lastG < MIN_GAP) return; lastG = now;
+    const el = F().cur;
+    kick = Math.min(1, kick + .3); MODS.onClick();
     if (x == null) { x = VX; y = VY - 30 * S0; }
     const col = FE.PAL[el].glow, up = el === 'fire' || el === 'air';
     for (let i = 0; i < 3 && P.length < 300; i++) P.push({ type: 'spark', col, x: VX + rand(-30, 30) * S0, y: VY + 20 * S0, vx: rand(-40, 40), vy: -rand(60, 140), g: up ? -30 : 300, t: 0, life: rand(.4, .8), r: rand(1.5, 3) });
@@ -582,25 +606,32 @@ FE.module(function (FE) {
     FE.save(); renderForest();
   }
   function buy(b) {
+    if (b === 'res') return;                                                         // Tendings are built by the ring, not bought
+    if (b === 'expa') {                                                              // an Expansion costs no element: it needs Harmony
+      if (busy() || ex || cnt('harm') < harmNeed()) return;
+      addUnits(b, 1); F().buys++; stat().buys++; MODS.onBuy(b); FE.save(); renderForest(); return;
+    }
     const e = fe(), c = upCost(b), el = F().cur;
     if (busy() || ex || e.count < c) return;
     e.count -= c; F().buys++; stat().buys++;
     const hi = addUnits(b, 1);
     MODS.onBuy(b);
-    if (hi) { flash = Math.max(flash, .7); FE.toast(`Fused! ${FUSE_N} ${nm(b, el, hi - 1)} became one ${nm(b, el, hi)}, worth ${FUSE_V}× as much.`, 4200); }
+    if (hi) { flash = Math.max(flash, .7); FE.toast(`Evolved! Your ${tc(nm(b, el, hi - 1))} became a ${tc(nm(b, el, hi))}: each one now gives twice as much.`, 4200); }
     FE.save(); renderForest();
   }
   // a gift: n free base units of a build on the current element (used by rewards); returns the fusion level reached
-  function gift(b, n) { const hi = addUnits(b, n); FE.save(); renderForest(); return hi; }
+  function gift(b, n) {
+    if (b === 'res') { const e = fe(); const t0 = tendTier(tendOf(F().cur)); e.tend += n; const t1 = tendTier(e.tend); FE.save(); renderForest(); return t1 > t0 ? t1 : 0; }
+    const hi = addUnits(b, n); FE.save(); renderForest(); return hi; }
   function switchEl(id) {
     if (busy() || ex || id === F().cur || !IDS.includes(id) || !unlocked(id)) return;
     if (FE.onboard && !FE.onboard.open('tabs')) return;                              // the other elements are not introduced yet (onboard.js)
-    F().cur = id; extArmed = 0; vt = fe().tier; floats.length = 0; P.length = 0; mom *= .5;
+    F().cur = id; extArmed = 0; vt = fe().tier; floats.length = 0; P.length = 0; ringV = 0;
     FE.save(); renderForest();
   }
-  FE.forest = { state: F, gather, grow, buy, switchEl, extinguish, rate, clickGain, mods: MODS, gift, nm, lvE, tierCost, render: () => renderForest(), FUSE_N, FUSE_V, BUILDS,
-                mult, yieldOf, EXT_MIN, MAX_T, vname, verb, unlocked, home, sceneMode, place, UPS, extWord, gemName, TRAITS, flow,      // read by hover.js, onboard.js, worldmap.js, buildings.js and restore.js
-                momentum: () => mom, momMult, stat,
+  FE.forest = { state: F, gather, grow, buy, switchEl, extinguish, rate, clickGain, mods: MODS, gift, nm, lvE, tierCost, render: () => renderForest(), EVO, evoNear, BUILDS,
+                mult, yieldOf, EXT_MIN, MAX_T, vname, verb, unlocked, home, sceneMode, place, UPS, extWord, TRAITS,      // read by hover.js, onboard.js, worldmap.js, buildings.js and restore.js
+                momentum: () => clamp((fe().prog || 0) / tendCost(tendOf(F().cur)), 0, 1), momMult, tendOf, tendName, tendTier, stat,
                 busy: () => busy() || !!ex, burst: (el, n) => { for (let i = 0; i < n && P.length < 300; i++) P.push({ type: 'spark', col: FE.PAL[el].glow, x: VX + rand(-60, 60) * S0, y: VY + 10 * S0, vx: rand(-90, 90), vy: -rand(80, 220), g: 200, t: 0, life: rand(.6, 1.2), r: rand(1.5, 3.5) }); } };
 
   // Holding clicks ten times a second. There is ONE repeating timer for everything that can be held (the mouse on the vessel, the space bar):
@@ -640,7 +671,7 @@ FE.module(function (FE) {
   function goalText() {
     const el = F().cur, e = fe(), cost = tierCost(e.tier), noun = vname(el, e.tier), V = verb(el);
     if (cost != null && e.count >= cost) return `Lo! The ${el} gathers. ${V}, noble one, and the ${noun} will grow.`;
-    if (!e.tier && e.count < 10 && !lvE('gath') && !lvE('res')) return INTRO[el].replace('%s', place()) + ' Click it to build momentum.';
+    if (!e.tier && e.count < 10 && !lvE('gath') && !tendOf(el)) return INTRO[el].replace('%s', place()) + ' Click it to build a Tending.';
     if (cost == null) return `the ${noun} is as large as it can grow. ${extWord()} it to take its crystals.`;
     return `gather ${FE.fmt(cost)} ${el} to ${V.toLowerCase()}: ${FE.fmt(e.count)} / ${FE.fmt(cost)}.${e.tier >= EXT_MIN ? ` or ${extWord()} it for crystals.` : ''}`;
   }
@@ -662,8 +693,7 @@ FE.module(function (FE) {
       const row = $('fsrow-' + id); if (row.hidden === open) row.hidden = !open;
       txt($('fsn-' + id), FE.fmt(f.els[id].count)); row.classList.toggle('cur', on); $('fsm-' + id).hidden = !on;
     });
-    const fl = flow(el), gemLine = e.gems > 0 || lvE('ref', el) ? ` · ${FE.fmt(e.gems)} ${gemName(el)}` : '';
-    txt($('fsr-' + el), `+${FE.fmt(rate(el))}/s${gemLine}`); txt($('fsc-' + el), `momentum ×${momMult(el).toFixed(3)} (most: ×${(1 + momCap(el)).toFixed(2)})`);
+    txt($('fsr-' + el), `+${FE.fmt(rate(el))}/s`); txt($('fsc-' + el), `${tendName(tendTier(tendOf(el)))} ×${tendOf(el)}: ×${momMult(el).toFixed(1)} production`);
     txt($('fss-' + el), `${noun} · tier ${e.tier} · production ×${(mult(el)).toFixed(1)}`);
     txt($('fz-info'), cost == null ? `${noun} · tier ${e.tier}, as large as it gets` : `${noun}: ${FE.fmt(e.count)} / ${FE.fmt(cost)} ${el}`);
     $('fz-fill').style.width = (cost == null ? 100 : clamp(e.count / cost, 0, 1) * 100).toFixed(1) + '%';
@@ -673,22 +703,36 @@ FE.module(function (FE) {
     if (!xb.hidden) { const yc = yieldOf(e.tier); xb.disabled = busy() || !!ex; xb.classList.toggle('armed', !!armed); txt(xb, armed ? `click again: the vessel and all progress are lost` : `${extWord()} the ${noun}: +${yc} ${el} crystal${yc === 1 ? '' : 's'}`); }
     BUILDS.forEach(b => {                                                                      // builds
       const card = $('fz-up-' + b), u = UPS[b], c = upCost(b), key = el + '.' + b;
-      if ((e.count >= u.show && (!u.gems || e.gems > 0)) || f.seen[key]) f.seen[key] = true;
+      if (e.count >= u.show || (b === 'expa' && cnt('harm', el) > 0) || f.seen[key]) f.seen[key] = true;
       card.hidden = !f.seen[key]; if (card.hidden) return;
-      const [title, price, note] = card.children, n = e.up[b], E = lvE(b, el);
+      const [title, price, note] = card.children, n = cnt(b, el), ev = EVO[b], t = evoTier(b, el), E = lvE(b, el), x2 = Math.pow(2, t);
+      if (!ev) {                                                                              // Manipulation and Expansion: no evolving
+        const nmx = tc(nm(b, el, 0));
+        put(title, nmx + (n ? ` ×${n}` : ''));
+        if (b === 'manip') {
+          put(price, `<span class="${e.count >= c ? 'have' : ''}">${FE.fmt(e.count)} / ${FE.fmt(c)}</span> ${el}`);
+          card._tip = `<b>${nmx}</b>doubles how fast clicking or holding fills the Tending ring (now ×${FE.fmt(manipX(el))}). Each costs 10× the last.`;
+          card.disabled = e.count < c || busy() || !!ex;
+        } else {
+          const need = harmNeed(el), have = cnt('harm', el);
+          put(price, `<span class="${have >= need ? 'have' : ''}">${have} / ${need}</span> Harmony required`);
+          card._tip = `<b>${nmx}</b>doubles how fast the Tending ring fills by itself (now ×${FE.fmt(expaX(el))}). It costs no ${el}: each one needs 2 more Harmony than the last (you have ${have}).`;
+          card.disabled = have < need || busy() || !!ex;
+        }
+        const perTend = tendCost(tendOf(el)) / (b === 'manip' ? CLICK_RATE * manipX(el) : PASSIVE_RATE * expaX(el));   // seconds to make one Tending this way, now
+        put(note, `<span class="fx">${b === 'manip' ? 'doubles Active tending progress' : 'doubles Passive tending progress'}</span> <span class="sep">|</span> <span class="fx">${durText(perTend)} per Tending</span>`);
+        return;
+      }
       let d;
-      if (b === 'res') d = `full momentum multiplies ${el} by ${FE.fmt(MOM_STEP * TRAITS[el].cap)} more each (now up to ×${(1 + momCap(el)).toFixed(2)}). Click the vessel to build momentum; it drains when you stop`;
-      else if (b === 'gath') d = `+${FE.GATHER_RATE}/s each (now +${FE.fmt(E * FE.GATHER_RATE * mult(el))}/s)`;
-      else if (b === 'eng') d = `+${FE.ENGINE_RATE}/s each (now +${FE.fmt(E * FE.ENGINE_RATE * mult(el))}/s)`;
-      else if (b === 'ref') d = `diverts ${FE.fmt(REFINE.take * TRAITS[el].ref)} ${el} a second each (times your multiplier), but never more than ${REF_SHARE * 100}% of what ${el} makes, and turns every ${REFINE.ratio} into one ${gemName(el).replace(/s$/, '')}. Now: ${FE.fmt(fl.take)} ${el}/s into ${FE.fmt(fl.gems)} ${gemName(el)}/s`;
-      else if (b === 'cat') d = `spends ${REFINE.use} ${gemName(el)} a second each (times your multiplier) and pays ${FE.fmt(REFINE.ratio * REFINE.gain * TRAITS[el].cat)} ${el} for each one: ${FE.fmt(REFINE.gain * TRAITS[el].cat)}× what the refiner took. Now: up to ${FE.fmt(fl.out)} ${el}/s`;
-      else d = `+${HARM_STEP * 100}% of all production each (now ×${FE.fmt(1 + HARM_STEP * E)})`;
-      const owned = [3, 2, 1].filter(t => n[t]).map(t => `${n[t]}× ${nm(b, el, t)}`).join(', ');
-      put(title, nm(b, el, 0) + (n[0] ? ` ×${n[0]}` : ''));
+      if (b === 'gath') d = `+${FE.fmt(FE.GATHER_RATE * x2)}/s each (now +${FE.fmt(E * FE.GATHER_RATE * mult(el))}/s)`;
+      else if (b === 'eng') d = `+${FE.fmt(FE.ENGINE_RATE * x2)}/s each (now +${FE.fmt(E * FE.ENGINE_RATE * mult(el))}/s)`;
+      else d = `+${FE.fmt(HARM_STEP * x2 * 100)}% of all ${el} production each (now ×${FE.fmt(1 + HARM_STEP * E)})`;
+      put(title, tc(nm(b, el, t)) + (n ? ` ×${n}` : ''));
       put(price, `<span class="${e.count >= c ? 'have' : ''}">${FE.fmt(e.count)} / ${FE.fmt(c)}</span> ${el}`);
-      // the card itself only shows the name, the price and the fusion dots; the rest is hover info (hover.js reads card._tip)
-      put(note, `<span class="fuse-dots" aria-label="${n[0]} of ${FUSE_N} toward a fusion">${'●'.repeat(n[0])}${'○'.repeat(FUSE_N - n[0])}</span>`);
-      card._tip = `<b>${nm(b, el, 0)}</b>${d}.<br>Buy ${FUSE_N} and they fuse into one ${nm(b, el, 1)}, worth ${FUSE_V}× as much: ${n[0]} of ${FUSE_N} so far.${owned ? `<br><span class="t-dim">Fused: ${owned}.</span>` : ''}`;
+      // the card itself only shows the name, the price and the evolution dots; the rest is hover info (hover.js reads card._tip)
+      const fx = b === 'gath' ? `+${FE.fmt(FE.GATHER_RATE * x2)}/s` : b === 'eng' ? `+${FE.fmt(FE.ENGINE_RATE * x2)}/s` : `+${FE.fmt(HARM_STEP * x2 * 100)}% ${el} production`;
+      put(note, `<span class="fx">${fx}</span> <span class="sep">|</span> <span class="fuse-dots" aria-label="${n % ev} of ${ev} toward an evolution">${'●'.repeat(n % ev)}${'○'.repeat(ev - n % ev)}</span>`);
+      card._tip = `<b>${tc(nm(b, el, t))}</b>${d}.<br>Buy ${ev} and it evolves into ${tc(nm(b, el, t + 1))}, which doubles what each one gives and the base cost: ${n % ev} of ${ev} so far.`;
       card.disabled = e.count < c || busy() || !!ex;
     });
     const up = $('fz-up'); up.hidden = FE.view !== 0 || !s.layer2; up.classList.toggle('unlocked', s.layer2); up.setAttribute('aria-disabled', String(!s.layer2));   // shown once layer 2 is open
@@ -773,19 +817,36 @@ FE.module(function (FE) {
     if (d.id === F().cur) gather(); else switchEl(d.id);
   }, true);
 
+  // ---------------------------------------------------------------- Tending progress
+  // Every open element's ring fills passively; the one you are looking at also fills while you click or hold.
+  function advance(dt) {
+    const f = F(); if (!f.cur) return;
+    const act = held.size ? dt : Math.min(dt, activeLeft);
+    activeLeft = Math.max(0, activeLeft - dt);
+    IDS.forEach(k => {
+      if (!unlocked(k)) return;
+      const e = f.els[k]; let n = tendOf(k), built = 0;
+      e.prog += PASSIVE_RATE * expaX(k) * dt + (k === f.cur ? CLICK_RATE * manipX(k) * clickMul * act : 0);
+      while (e.prog >= tendCost(n) && built < 500) { e.prog -= tendCost(n); n++; built++; }
+      if (!built) return;
+      const t0 = tendTier(e.tend); e.tend = n; const t1 = tendTier(n);
+      f.buys += built; stat(k).buys += built;
+      if (k === f.cur) { kick = 1; flash = Math.max(flash, t1 > t0 ? 1 : .5); }
+      if (t1 > t0) FE.toast(`Your ${tendName(t0)} evolved into a ${tendName(t1)}! Each now gives +${tendEach(n).toFixed(1)}x.`, 4800);
+      FE.save(); renderForest();
+    });
+  }
+
   // ---------------------------------------------------------------- always running
   let lastT = performance.now();
   setInterval(() => {
     const t = performance.now(), dt = Math.min((t - lastT) / 1000, 3600); lastT = t;
     const f = F(); if (!f.cur) return;
-    if (!ex) mom = Math.max(0, mom - TRAITS[f.cur].decay * bm(f.cur).slow * dt);                       // momentum drains when you stop clicking
+    if (!ex) advance(dt);
     let made = 0;
     IDS.forEach(k => {
       if (!unlocked(k)) return;
       const e = f.els[k], r = rate(k) * dt; e.count += r; made += r;
-      const fl = flow(k);                                                              // the refiner and the catalyst
-      if (fl.take > 0) { const take = Math.min(fl.take * dt, e.count); e.count -= take; e.gems += take / REFINE.ratio; }
-      if (fl.use > 0 && e.gems > 0) { const use = Math.min(fl.use * dt, e.gems); e.gems -= use; const out = use * REFINE.ratio * REFINE.gain * TRAITS[k].cat; e.count += out; made += out; }
     });
     MODS.onGain(made);
   }, 100);

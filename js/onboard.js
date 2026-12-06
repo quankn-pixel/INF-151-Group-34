@@ -29,11 +29,11 @@ FE.module(function (FE) {
 
   const STEPS = [
     { id: 'gather', view: 0, when: () => true, at: 'fz-btn', side: 'top',
-      text: () => `The ${FOR.vname(F().cur, fe().tier)} makes ${F().cur} by itself. Click it to build momentum: momentum multiplies everything it makes, and drains away when you stop. Hold the mouse button, or the space bar, to keep going.`,
-      done: () => FOR.momentum() > .5 || F().buys > 0 },
+      text: () => `The ${FOR.vname(F().cur, fe().tier)} makes ${F().cur} by itself. The ring round it fills toward a Tending, a permanent boost to everything it makes. It fills slowly by itself, and ten times faster while you click or hold the mouse button or the space bar.`,
+      done: () => FOR.momentum() > .3 || F().buys > 0 },
     { id: 'store', view: 0, when: () => fe().count >= 8 || F().buys > 0, els: ['fz-store'], at: 'fz-store', side: 'right',
       text: () => `Your stores. This is how much ${F().cur} you hold.` },
-    { id: 'builds', view: 0, when: () => fe().count >= FOR.UPS.res.base || F().buys > 0, els: ['fz-ups'], at: 'fz-ups', side: 'left',
+    { id: 'builds', view: 0, when: () => fe().count >= FOR.UPS.gath.base || F().buys > 0, els: ['fz-ups'], at: 'fz-ups', side: 'left',
       text: () => `Builds. Spend ${F().cur} here to gather faster. Put the pointer on a build to see what it does.`,
       done: () => F().buys > 0 },
     { id: 'bar', view: 0, when: () => F().buys > 0 || any(k => F().els[k].tier > 0), els: ['fz-cond'], at: 'fz-cond', side: 'bottom',
@@ -63,7 +63,7 @@ FE.module(function (FE) {
       text: () => 'Drag a building from here onto the map. Drag the empty ground to look around, and use the wheel to zoom. Click a placed building to use it or take it back.',
       done: () => FE.state.bld.list.filter(b => b.on).length > 1 },
     { id: 'bsyn', view: 4, when: () => FE.state.bld.list.filter(b => b.on).length > 2, at: 'bm-side', side: 'left',
-      text: () => 'Buildings work together only when they touch: they must share an edge. Each building has its own synergy (rest the pointer on its frame to read it). The synergies you have are at the bottom of this panel.' },
+      text: () => 'Buildings work together only when they touch: they must share an edge. Each building has its own ability (rest the pointer on its frame to read it). The abilities you have are at the bottom of this panel.' },
     { id: 'tier2', view: 2, when: () => FE.layerOpen && FE.layerOpen(2), at: 'tt-2', side: 'left',
       text: () => 'Golems are open. Buy a golem type in the Echoes tree, then forge it here with your golem core. A golem that falls comes back after 5 minutes.' },
     { id: 'tier3', view: 2, when: () => FE.layerOpen && FE.layerOpen(3), at: 'tt-3', side: 'left',

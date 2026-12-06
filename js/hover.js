@@ -114,10 +114,8 @@ FE.module(function (FE) {
     IDS.forEach(id => {
       const info = cur => {
         const e = F().els[id], on = F().cur === id;
-        const fl = FOR.flow(id);
         return `<b>${id} ${kbd(key(id))}</b>${FOR.vname(id, e.tier)}, tier ${e.tier} of ${FOR.MAX_T}<br>${fmt(e.count)} held · +${fmt(FOR.rate(id))}/s`
-          + (on ? `<br>momentum ×${FOR.momMult(id).toFixed(2)}: click the vessel to raise it` : '') + `<br>production ×${FOR.mult(id).toFixed(1)}`
-          + (e.gems > 0 || fl.take > 0 ? `<br>${fmt(e.gems)} ${FOR.gemName(id)} · refiners +${fmt(fl.gems)}/s · catalysts +${fmt(fl.out)} ${id}/s` : '')
+          + (on ? `<br>${FOR.tendName(FOR.tendTier(FOR.tendOf(id)))} ×${FOR.tendOf(id)}: ×${FOR.momMult(id).toFixed(1)} (click or hold the vessel to build the next one)` : '') + `<br>production ×${FOR.mult(id).toFixed(1)}`
           + `<br><span class="t-dim">${FOR.TRAITS[id].text}</span>`
           + (cur && !on ? `<br><span class="t-dim">Click, or press ${kbd(key(id))}, to go to this element.</span>` : '');
       };
@@ -143,9 +141,9 @@ FE.module(function (FE) {
       const x = c.textContent;
       if (x.startsWith('quest')) return '<b>Active quest</b>The time that is left. Open Quests to see the task, the reward and the price of failure.';
       if (x.startsWith('warm spell')) return '<b>Warm spell</b>A reward. All forest production is multiplied until the time runs out.';
-      if (x.startsWith('echo')) return '<b>Echo</b>A reward. Each of these clicks builds six times the momentum.';
+      if (x.startsWith('echo')) return '<b>Echo</b>A reward. Each of these clicks fills the Tending ring six times as fast.';
       if (x.startsWith('frost')) return '<b>Frost</b>The price of a failed quest. All forest production is ×0.4 until the time runs out.';
-      if (x.startsWith('damp')) return '<b>Damp wood</b>The price of a failed quest. Each click builds a quarter of the usual momentum until the time runs out.';
+      if (x.startsWith('damp')) return '<b>Damp wood</b>The price of a failed quest. Each click fills a quarter as much of the Tending ring until the time runs out.';
       if (x.includes('wisp')) return '<b>Wisps</b>Lights that drift across the forest. Click one for a burst of its element. They fade after a short time.';
       return '';
     }, 'bottom');
