@@ -53,7 +53,14 @@ FE.module(function (FE) {
     bx.style.left = Math.round(Math.max(6, Math.min(W - bw - 6, x))) + 'px';
     bx.style.top = Math.round(Math.max(6, Math.min(H - bh - 6, y))) + 'px';
   };
-  function place() { if (cur) FE.placeNear(box, cur, sideOf(cur)); }
+  let pl = null;                                       // the last spot: a move of a pixel or two (a number growing a digit) is not followed
+  function place() {
+    if (!cur) return;
+    const ol = box.style.left, ot = box.style.top; FE.placeNear(box, cur, sideOf(cur));
+    const x = parseFloat(box.style.left), y = parseFloat(box.style.top);
+    if (pl && pl.el === cur && Math.abs(x - pl.x) <= 3 && Math.abs(y - pl.y) <= 3) { box.style.left = ol; box.style.top = ot; return; }
+    pl = { el: cur, x, y };
+  }
   function refresh() {
     if (!cur) return;
     if (!cur.isConnected || cur.closest('[hidden], [inert], .ob-hide')) { hide(); return; }
@@ -70,7 +77,7 @@ FE.module(function (FE) {
     cur = el; curTarget = target; last = '';
     if (now) refresh(); else { box.hidden = true; wait = setTimeout(refresh, 180); }    // a short pause, so the box does not flicker as the pointer crosses the page
   }
-  function hide() { clearTimeout(wait); clearTimeout(touchTimer); cur = curTarget = null; last = ''; box.hidden = true; }
+  function hide() { pl = null; clearTimeout(wait); clearTimeout(touchTimer); cur = curTarget = null; last = ''; box.hidden = true; }
   FE.hideTip = hide;
   // the box at once, beside a rectangle (a point under the pointer, a row): for pages that follow the pointer themselves,
   // like the planet on the world page. html '' hides it.
@@ -146,8 +153,8 @@ FE.module(function (FE) {
     }, 'right');
     FE.tipFor('ub-' + id, () => {
       const u = FE.UNITS.find(x => x.id === id), st = FE.unitStats(id);
-      return `<b>${u.name}</b>Costs 1 ${id} crystal. You get ${u.per}. Hold shift for 10 at once, ctrl for 100.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS === 1 ? 'once' : FE.UNIT_APS + ' times'} a second` + (FE.state.crystals[id] < 1 ? `<br><span class="t-bad">You have no ${id} crystals.</span>` : '');
-    }, 'left');
+      return `<b>${u.name}</b>You have ${FE.fmt(FE.state.units[id])}. Costs 1 ${id} crystal. You get ${u.per}. Hold shift for 10 at once, ctrl for 100.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS === 1 ? 'once' : FE.UNIT_APS + ' times'} a second` + (FE.state.crystals[id] < 1 ? `<br><span class="t-bad">You have no ${id} crystals.</span>` : '');
+    }, 'bottom');
   });
   FE.GOLEMS.forEach(g => {
     FE.tipFor('gb-' + g.id, () => {

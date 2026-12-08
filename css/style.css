@@ -269,7 +269,7 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
 .c-field { position: relative; min-height: 0; min-width: 0; }
 #c-cv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
 .c-paused { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); color: #8d9bc4; letter-spacing: .3em; text-transform: uppercase; font-size: .9em; pointer-events: none; }
-.c-tags { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; min-height: 3.2em; max-height: 9.5em; overflow-y: auto; padding: 6px 4px 4px; }
+.c-tags { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; height: 6.9em; align-content: flex-end; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; scrollbar-width: thin; padding: 6px 4px 4px; }
 .ctag { --u: #fff; --heal: 0; --hg: 0 0 calc(var(--heal) * 30px) calc(var(--heal) * 7px) rgba(130, 214, 255, calc(var(--heal) * .9)), inset 0 0 calc(var(--heal) * 20px) rgba(130, 214, 255, calc(var(--heal) * .8));
   position: relative; font: inherit; font-size: .95em; color: #e9eefc; background: #02030a; cursor: pointer; text-align: left; min-width: 9.5em;
   border: 1px solid color-mix(in srgb, #8fdcff calc(var(--heal) * 100%), var(--u)); box-shadow: 0 0 10px -2px var(--u), inset 0 0 8px -4px var(--u), var(--hg); padding: 6px 12px 15px; user-select: none; -webkit-user-select: none; }

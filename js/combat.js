@@ -399,7 +399,7 @@ FE.module(function (FE) {
     const aux = walls.filter(e => e !== main).sort((x, y) => x.cx - y.cx);
     const w = walls.map(e => ({ e, d: wallHit[e.i] || 0, n: e === main ? 'main wall' : `auxiliary wall ${aux.indexOf(e) + 1}` })).filter(x => x.d > 0)
       .sort((x, y) => (x.e === main ? -1 : y.e === main ? 1 : x.e.cx - y.e.cx))
-      .map(x => `${x.n}: ${FE.fmt(x.d)} damage (${x.e.dead ? 'destroyed' : `${FE.fmt(x.e.hp)} of ${FE.fmt(x.e.max)} left`})`);
+      .map(x => `${x.n}: ${FE.fmt(x.d)} damage (${x.e.dead ? 'destroyed' : `${FE.fmt(Math.ceil(x.e.hp))} of ${FE.fmt(x.e.max)} left`})`);
     const col = (h, l) => `<div><b>${h}</b>${l.length ? l.map(t => `<p class="rep">${t}</p>`).join('') : '<p class="rep">none</p>'}</div>`;
     return `<div class="rep-table">${col('enemies killed', k)}${col('damage to walls', w)}</div>`;
   }
@@ -1288,7 +1288,7 @@ FE.module(function (FE) {
     if (e.towers) drawTowers(e, px);
     const y0 = map.canyon ? band(e.cx - 3)[0] + 1.6 : 0, lx = wallX(e, y0 + 1.7);   // (in a canyon the label sits just inside the top of the pass)
     if (e.seal) { ctx.fillStyle = '#d9ccff'; ctx.fillText(`${e.sealN} / ${e.seal}`, lx - e.labelGap, y0 + 1.7); }
-    else { ctx.fillStyle = 'rgba(233,238,252,.85)'; ctx.fillText(String(e.hp), lx - e.labelGap, y0 + 1.7); }
+    else { ctx.fillStyle = 'rgba(233,238,252,.85)'; ctx.fillText(FE.fmt(Math.ceil(e.hp)), lx - e.labelGap, y0 + 1.7); }
     if (e.flag) {                                                  // a small flag on a pole, to the right of the wall's upper end
       ctx.save(); ctx.translate(0, y0);
       const fx = wallX(e, y0) + 1.3 + .3 * e.thick, w = Math.sin(T * 3) * .25;
@@ -1347,7 +1347,7 @@ FE.module(function (FE) {
       ctx.strokeStyle = `rgba(215,225,255,${.7 + .3 * e.flash})`; ctx.beginPath(); ctx.arc(e.x, e.y, R, -Math.PI / 2, -Math.PI / 2 + TAU * e.hp / e.max); ctx.stroke();
     }
     ctx.fillStyle = 'rgba(233,238,252,.85)'; ctx.font = `${17 * px}px "Times New Roman", serif`; ctx.textAlign = 'center';
-    ctx.fillText(String(e.hp), e.x, top - .5);
+    ctx.fillText(FE.fmt(Math.ceil(e.hp)), e.x, top - .5);
   }
 
   function drawWeapon(e, px) {

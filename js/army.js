@@ -55,7 +55,7 @@ FE.module(function (FE) {
 
   // how many crystals one click spends: 1, or 10 while shift is held, or 100 while ctrl is held (ctrl wins if both are down)
   let held = { shift: false, ctrl: false };
-  const buyQty = m => (m || held).ctrl ? 100 : (m || held).shift ? 10 : 1;
+  const buyQty = m => { const c = m ? m.ctrlKey || m.metaKey : held.ctrl, s = m ? m.shiftKey : held.shift; return c ? 100 : s ? 10 : 1; };   // m: a click (its own key state), or none: the keys held now
   const buyLabel = id => { const q = buyQty(); return `${q} ${id} crystal${q === 1 ? '' : 's'}`; };
   function refreshBuy() {                                  // the button text and whether it can be pressed follow the keys
     const q = buyQty();
