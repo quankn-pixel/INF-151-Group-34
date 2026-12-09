@@ -176,6 +176,15 @@ FE.module(function (FE) {
 #pages[data-view="0"] #page2{transform:translateY(-100%)}
 #pages[data-view="2"] #pageF{transform:translateY(100%)}
 #pages[data-view="3"] #pageF{transform:translateY(100%)}
+@keyframes fz-pop{0%{scale:1}28%{scale:1.22}100%{scale:1}}
+@keyframes fz-cardpop{0%{scale:1}30%{scale:1.05;box-shadow:inset 0 0 0 1px var(--c,#fff),0 0 22px -2px var(--c,#fff)}100%{scale:1}}
+@keyframes fz-ready{0%,100%{box-shadow:0 0 6px -3px var(--c,#fff)}50%{box-shadow:0 0 20px 0 var(--c,#fff)}}
+@keyframes fz-shine{from{background-position:-120% 0}to{background-position:220% 0}}
+#fz-mult.pop{animation:fz-pop .5s cubic-bezier(.2,1.5,.4,1)}#fz-title.pop{animation:fz-pop .7s cubic-bezier(.2,1.5,.4,1)}
+#pageF .card.pop{animation:fz-cardpop .35s ease}
+#pages #pageF #fz-grow:not(:disabled){animation:fz-ready 1.4s ease-in-out infinite;color:#fff}
+.fz-bar>i{background-image:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);background-size:60% 100%;background-repeat:no-repeat;animation:fz-shine 2.6s linear infinite}
+@media (prefers-reduced-motion:reduce){#fz-mult.pop,#fz-title.pop,#pageF .card.pop,#pages #pageF #fz-grow:not(:disabled),.fz-bar>i{animation:none}}
 @media (max-width:860px){#pageF{overflow-y:auto;grid-template-rows:auto auto auto}}`;
   document.head.appendChild(css);
 
@@ -225,6 +234,20 @@ FE.module(function (FE) {
   // ---------------------------------------------------------------- the scene (drawn once per size) and the vessels (every frame)
   let dpr = 1, PW = 0, PH = 0, VX = 0, VY = 0, S0 = 1, scene = null, T = 0, kick = 0, flash = 0, vt = 0, last = performance.now(), lastBd = 0;
   const P = [], floats = [];
+  // juice: shake (0 .. 1, eases out), waves (rings of light that spread from the vessel), the size the vessel was drawn at
+  let shake = 0, tipT = 0, lastWave = 0, SZ = 1;
+  const waves = [], STILL = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ringR = () => 118 * SZ;                                                    // the Tending ring's radius, as last drawn
+  function wave(r0, r1, col, life, w) { if (waves.length < 14) waves.push({ r0, r1, col, life, w: w || 3, t: 0 }); }
+  function ringBurst(n, col, R, speed) {                                           // sparks thrown outward from a ring round the vessel
+    for (let i = 0; i < n && P.length < 300; i++) {
+      const a = Math.random() * TAU, v = rand(.6, 1) * (speed || 160);
+      P.push({ type: 'spark', col, x: VX + Math.cos(a) * R, y: VY - 6 * SZ + Math.sin(a) * R, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 40, t: 0, life: rand(.5, 1.1), r: rand(1.5, 3.2) });
+    }
+  }
+  function pop(el) { if (!el || STILL) return; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+  const floatAt = () => [Math.min(PW - 170, VX + ringR() + 22 * SZ), VY - ringR() * .25];            // right of the ring, clear of the boost above it
+  function floatText(text, x, y, col, big) { if (floats.length < 8) floats.push({ text, x, y, t: 0, col, big }); }
 
   function glow(c, x, y, r, col, a) {
     const g = c.createRadialGradient(x, y, 0, x, y, r);
@@ -477,7 +500,7 @@ FE.module(function (FE) {
     requestAnimationFrame(frame);
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     if (FE.view !== 0 || document.hidden || !F().cur || !size()) return;
-    T += dt; kick = Math.max(0, kick - dt * 3); flash = Math.max(0, flash - dt * 1.4);
+    T += dt; kick = Math.max(0, kick - dt * 3); flash = Math.max(0, flash - dt * 1.4); shake = Math.max(0, shake - dt * 2.2);
     momV += (live() - momV) * Math.min(1, dt * (live() > momV ? 10 : 5));
     const el = F().cur, e = fe(), tn = tendOf(el), tfr = clamp((e.prog || 0) / tendCost(tn), 0, 1);
     if (tfr < ringV - .3) ringV = 0;                                                         // a Tending was just finished: the ring starts over
@@ -498,7 +521,7 @@ FE.module(function (FE) {
         if (ex.t > T1 + 1.6) finishExt();
       }
     } else vt += (e.tier - vt) * Math.min(1, dt * 3);
-    const tier = Math.round(vt), I = 1 + vt * .38, sz = S0 * (1 + .22 * vt);
+    const tier = Math.round(vt), I = 1 + vt * .38, sz = S0 * (1 + .22 * vt); SZ = sz;
 
     const c = cx, p = FE.PAL[el], mode = sceneMode();
     if (builtMode !== mode) buildScene();
@@ -521,6 +544,8 @@ FE.module(function (FE) {
     glow(c, VX, VY + 50 * sz, 300 * sz * (1 + .25 * vt), p.glow, (.1 + .035 * vt) * exA + .05 * flash + .08 * momV);
     c.globalCompositeOperation = 'source-over';
 
+    const sk = STILL ? 0 : shake * shake * 9 * S0;                                           // a shake: the vessel and what flies from it, not the scene
+    c.save(); if (sk > .1) c.translate(rand(-sk, sk), rand(-sk, sk));
     if (exA > .01) {                                                                         // the vessel
       c.save(); c.globalAlpha = exA; c.translate(VX, VY); c.scale(sz * (1 + .05 * kick), sz * (1 + .05 * kick));
       VESSEL[el](c, I * (ex && !ex.applied ? Math.max(.25, exA) : 1) * (1 + .12 * momV), Math.max(kick, momV * .35), tier);
@@ -533,6 +558,14 @@ FE.module(function (FE) {
       if (ringV > .002) {
         c.strokeStyle = rgba(p.glow, .6 + .3 * momV); c.shadowColor = p.glow; c.shadowBlur = 6 + 8 * momV;
         c.beginPath(); c.arc(0, 0, R, -Math.PI / 2, -Math.PI / 2 + TAU * ringV); c.stroke();
+        const ta = -Math.PI / 2 + TAU * ringV, tx = Math.cos(ta) * R, ty = Math.sin(ta) * R, on = live();   // the head of the fill: a bright spark
+        c.shadowBlur = 0; c.globalCompositeOperation = 'lighter';
+        glow(c, tx, ty, (10 + 14 * momV) * Math.max(.7, sz), p.glow, .35 + .55 * momV);
+        c.fillStyle = `rgba(255,255,255,${.5 + .5 * momV})`; c.beginPath(); c.arc(tx, ty, 1.6 + 1.4 * momV, 0, TAU); c.fill();
+        if (on && (tipT += dt) > .05 && P.length < 300) {                                    // while you click, it throws sparks off the ring
+          tipT = 0; const o = rand(-.6, .6);
+          P.push({ type: 'spark', col: p.glow, x: VX + tx, y: VY - 6 * sz + ty, vx: Math.cos(ta + Math.PI / 2 + o) * rand(30, 80), vy: Math.sin(ta + Math.PI / 2 + o) * rand(30, 80), g: 0, t: 0, life: rand(.3, .6), r: rand(1, 2.2) });
+        }
       }
       c.restore();
     }
@@ -542,6 +575,16 @@ FE.module(function (FE) {
       c.save(); c.translate(VX, VY + 8 * sz); c.globalCompositeOperation = 'lighter';
       c.strokeStyle = rgba(p.glow, .25 + .3 * pu); c.lineWidth = 3; c.beginPath(); c.ellipse(0, 0, R, R * .8, 0, 0, TAU); c.stroke();
       for (let i = 0; i < 6; i++) { const a = T * .9 + i * TAU / 6, x = Math.cos(a) * R, y = Math.sin(a) * R * .8, s = 4 + 3 * Math.sin(T * 5 + i * 2); c.fillStyle = 'rgba(255,255,255,.85)'; c.fillRect(x - s / 2, y - .6, s, 1.2); c.fillRect(x - .6, y - s / 2, 1.2, s); }
+      c.restore();
+    }
+    if (waves.length) {                                                                      // rings of light that spread out
+      c.save(); c.globalCompositeOperation = 'lighter';
+      for (let i = waves.length - 1; i >= 0; i--) {
+        const w = waves[i]; w.t += dt; const u = w.t / w.life; if (u >= 1) { waves.splice(i, 1); continue; }
+        const r = lerp(w.r0, w.r1, 1 - Math.pow(1 - u, 3)), a = Math.pow(1 - u, 2);
+        c.strokeStyle = rgba(w.col, .85 * a); c.lineWidth = w.w * (1 - u) + .5; c.shadowColor = w.col; c.shadowBlur = 12 * a;
+        c.beginPath(); c.arc(VX, VY - 6 * sz, r, 0, TAU); c.stroke();
+      }
       c.restore();
     }
     if (flash > .01) { c.save(); c.globalCompositeOperation = 'lighter'; glow(c, VX, VY, 260 * sz, '#ffffff', .6 * flash); c.strokeStyle = rgba(p.glow, .8 * flash); c.lineWidth = 5 * flash + 1; c.beginPath(); c.arc(VX, VY, 110 * sz * (1 + 1.6 * (1 - flash)), 0, TAU); c.stroke(); c.restore(); }
@@ -557,11 +600,15 @@ FE.module(function (FE) {
         c.beginPath(); c.moveTo(x, q.y - s); c.lineTo(x + s * .6, q.y); c.lineTo(x, q.y + s); c.lineTo(x - s * .6, q.y); c.closePath(); c.fill(); c.stroke(); c.restore();
       } else { c.fillStyle = rgba(q.col, 1 - u); c.beginPath(); c.arc(q.x, q.y, q.r * (1 - u * .4), 0, TAU); c.fill(); }
     }
-    c.font = '600 22px "Times New Roman", serif'; c.textAlign = 'center';
-    for (let i = floats.length - 1; i >= 0; i--) {                                           // the numbers a click gives
-      const f = floats[i]; f.t += dt; if (f.t > 1) { floats.splice(i, 1); continue; }
-      c.globalAlpha = 1 - f.t * f.t; c.fillStyle = '#ffffff'; c.fillText(f.text, f.x, f.y - 46 * (1 - Math.pow(1 - f.t, 3))); c.globalAlpha = 1;
+    c.textAlign = 'left';
+    for (let i = floats.length - 1; i >= 0; i--) {                                           // words and numbers that rise and fade
+      const f = floats[i]; f.t += dt * (f.big ? .7 : 1); if (f.t > 1) { floats.splice(i, 1); continue; }
+      const sc = f.t < .15 ? .6 + .4 * ease(f.t / .15) * 1.15 : 1.15 - .15 * Math.min(1, (f.t - .15) / .2);   // it pops in, then settles
+      c.font = `600 ${Math.round((f.big ? 30 : 22) * sc)}px "Times New Roman", serif`;
+      c.globalAlpha = 1 - f.t * f.t; c.fillStyle = f.col || '#ffffff'; c.shadowColor = 'rgba(0,0,0,.9)'; c.shadowBlur = 8;
+      c.fillText(f.text, f.x, f.y - 46 * (1 - Math.pow(1 - f.t, 3))); c.globalAlpha = 1; c.shadowBlur = 0;
     }
+    c.restore();                                                                             // (the shake)
     if (dim > .01) { c.fillStyle = `rgba(0,0,8,${.5 * dim})`; c.fillRect(0, 0, PW, PH); }
 
     const bd = Math.round(2 * 96 * sz + 8);                                                  // the clickable disc follows the vessel
@@ -592,6 +639,7 @@ FE.module(function (FE) {
     const now = t; if (now - lastG < MIN_GAP) return; lastG = now;
     const el = F().cur;
     kick = Math.min(1, kick + .3); MODS.onClick();
+    if (now - lastWave > 260) { lastWave = now; wave(ringR() * .9, ringR() * 1.08, FE.PAL[el].glow, .35, 2); }
     if (x == null) { x = VX; y = VY - 30 * S0; }
     const col = FE.PAL[el].glow, up = el === 'fire' || el === 'air';
     for (let i = 0; i < 3 && P.length < 300; i++) P.push({ type: 'spark', col, x: VX + rand(-30, 30) * S0, y: VY + 20 * S0, vx: rand(-40, 40), vy: -rand(60, 140), g: up ? -30 : 300, t: 0, life: rand(.4, .8), r: rand(1.5, 3) });
@@ -601,7 +649,10 @@ FE.module(function (FE) {
   function grow() {
     const e = fe(), cost = tierCost(e.tier);
     if (busy() || ex || cost == null || e.count < cost) return;
-    e.count -= cost; e.tier++; flash = 1; kick = 1; MODS.onGrow();
+    e.count -= cost; e.tier++; flash = 1; kick = 1; shake = 1; MODS.onGrow();
+    const gc = FE.PAL[F().cur].glow, R = ringR();
+    wave(R * .3, R * 2.6, '#ffffff', 1.1, 6); wave(R * .8, R * 1.9, gc, 1.4, 4); ringBurst(60, gc, R * .5, 260);
+    floatText(`${vname(F().cur, e.tier)}!`, ...floatAt(), '#ffffff', true); pop($('fz-title'));
     const st = stat(); st.grows++; st.best = Math.max(st.best, e.tier);
     FE.save(); renderForest();
   }
@@ -609,13 +660,16 @@ FE.module(function (FE) {
     if (b === 'res') return;                                                         // Tendings are built by the ring, not bought
     if (b === 'expa') {                                                              // an Expansion costs no element: it needs Harmony
       if (busy() || ex || cnt('harm') < harmNeed()) return;
-      addUnits(b, 1); F().buys++; stat().buys++; MODS.onBuy(b); FE.save(); renderForest(); return;
+      addUnits(b, 1); F().buys++; stat().buys++; MODS.onBuy(b); pop($('fz-up-' + b)); kick = Math.min(1, kick + .5); FE.save(); renderForest(); return;
     }
     const e = fe(), c = upCost(b), el = F().cur;
     if (busy() || ex || e.count < c) return;
     e.count -= c; F().buys++; stat().buys++;
     const hi = addUnits(b, 1);
     MODS.onBuy(b);
+    pop($('fz-up-' + b)); kick = Math.min(1, kick + .5);
+    if (FE.view === 0) for (let i = 0; i < 8 && P.length < 300; i++) P.push({ type: 'spark', col: FE.PAL[el].glow, x: VX + rand(-40, 40) * S0, y: VY + 10 * S0, vx: rand(-70, 70), vy: -rand(90, 200), g: 220, t: 0, life: rand(.5, 1), r: rand(1.5, 3) });
+    if (hi) { shake = Math.max(shake, .5); wave(ringR() * .5, ringR() * 2, '#ffffff', 1, 4); ringBurst(30, FE.PAL[el].glow, ringR(), 200); floatText('evolved!', ...floatAt(), FE.PAL[el].glow, true); }
     if (hi) { flash = Math.max(flash, .7); FE.toast(`Evolved! Your ${tc(nm(b, el, hi - 1))} became a ${tc(nm(b, el, hi))}: each one now gives twice as much.`, 4200); }
     FE.save(); renderForest();
   }
@@ -831,7 +885,16 @@ FE.module(function (FE) {
       if (!built) return;
       const t0 = tendTier(e.tend); e.tend = n; const t1 = tendTier(n);
       f.buys += built; stat(k).buys += built;
-      if (k === f.cur) { kick = 1; flash = Math.max(flash, t1 > t0 ? 1 : .5); }
+      if (k === f.cur) {
+        kick = 1; flash = Math.max(flash, t1 > t0 ? 1 : .5);
+        if (FE.view === 0) {                                                       // the ring closes: it rings out, throws sparks, and the boost pops
+          const col = FE.PAL[k].glow, R = ringR();
+          wave(R, R * (t1 > t0 ? 2.2 : 1.55), col, t1 > t0 ? 1.2 : .8, t1 > t0 ? 5 : 3); ringBurst(t1 > t0 ? 40 : 18, col, R, t1 > t0 ? 220 : 140);
+          shake = Math.max(shake, t1 > t0 ? .7 : .3); pop($('fz-mult'));
+          floatText(`+${tendEach(n).toFixed(1)}x`, ...floatAt(), col, t1 > t0);
+          if (FE.sfx) FE.sfx(t1 > t0 ? 'discover' : 'build');
+        }
+      }
       if (t1 > t0) FE.toast(`Your ${tendName(t0)} evolved into a ${tendName(t1)}! Each now gives +${tendEach(n).toFixed(1)}x.`, 4800);
       FE.save(); renderForest();
     });

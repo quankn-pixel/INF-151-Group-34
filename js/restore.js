@@ -17,7 +17,8 @@
  *                 the world and wins the game, whatever the goals show (endgame.js ends the game on the last map).
  * The whole bar (total()) is the five tiers side by side, 20% each.
  *
- * Under the bar is the whole planet (drawn by planet.js): scorched at first, it heals as battlefields are won. Every battle has
+ * Under the bar is the whole planet (drawn by planet.js): scorched at first, it heals with the restoration (total()): life
+ * spreads over it in patches, tier by tier, and each new tier sends a pulse of light round it (STAGES says it in words). Every battle has
  * a place on it (a dot, a stronghold's square, a boss's diamond, the canyon of the pass), joined by a dotted route as far as
  * the next battle. Drag the planet to turn it. Point at a battle in the list and the planet turns it to the front (The Core
  * lights up inside the planet instead); point at a marker on the planet to read about it.
@@ -145,9 +146,11 @@ FE.module(function (FE) {
   // move up a tier when its requirement is met (tiers never go back)
   function climb() {
     const r = R();
-    if (cl(FINAL) && r.tier <= TIERS.length) { r.tier = TIERS.length + 1; return; }
+    if (cl(FINAL) && r.tier <= TIERS.length) { r.tier = TIERS.length + 1; if (FE.planet && FE.planet.pulse) FE.planet.pulse(); return; }
     while (r.tier <= TIERS.length - 1 && TIERS[r.tier - 1].done()) {
       r.tier++;
+      if (FE.planet && FE.planet.pulse) FE.planet.pulse();
+      if (FE.sfx) FE.sfx('discover');
       if (!r.told['t' + r.tier]) { r.told['t' + r.tier] = true; FE.toast(`The world is restored to Tier ${r.tier}: ${TIERS[r.tier - 1].name}. ${TIERS[r.tier - 1].short}`, 7000); }
     }
   }
@@ -235,7 +238,8 @@ FE.module(function (FE) {
     const lv = levels(), parts = [];
     if (lv.earth > .05) parts.push('the rock grows richer'); if (lv.water > .05) parts.push('seas gather'); if (lv.fire > .05) parts.push('the ice draws back');
     if (lv.air > .05) parts.push('air thickens'); if (Math.min(lv.earth, lv.water) > .15) parts.push('forests take root');
-    const info = parts.length ? `The planet stirs: ${parts.join(', ')}.` : 'The planet is barren, dry and cold. Nothing lives on it yet. An element comes back to it once it has given a crystal.';
+    const stage = STAGES[Math.min(tier(), STAGES.length) - 1];
+    const info = stage + ' ' + (parts.length ? `The planet stirs: ${parts.join(', ')}.` : 'Nothing lives on it yet. An element comes back to it once it has given a crystal.');
     if ($('rs-info').textContent !== info) $('rs-info').textContent = info;
     renderList();
   }
@@ -264,6 +268,10 @@ FE.module(function (FE) {
   }
 
   // ---------------------------------------------------------------- the planet
+  // what the planet looks like in each tier (the last one: restored)
+  const STAGES = ['The planet is scorched, and its cracks still burn.', 'The cracks cool. The first patches of the old land come back.',
+    'Life spreads out in patches, and the fires sink lower.', 'Most of the land lives again. Only scars are left.',
+    'A few scars are left. The heart of the world waits.', 'The world is whole again.'];
   // levels: how alive the planet is in each element, 0 .. 1. An element that has given a crystal starts at a fifth, and every
   // element there grows with the whole restoration.
   const levels = () => { const w = total(); return Object.fromEntries(IDS.map(k => [k, stat(k).ext > 0 ? .2 + .8 * w : 0])); };
@@ -381,6 +389,17 @@ FE.module(function (FE) {
     if (!PL.draw(c, disc, px, py, pr, { L, T })) {
       c.fillStyle = '#07080d'; c.beginPath(); c.arc(px, py, pr, 0, TAU); c.fill();
     } else PL.drawMarkers(c, px, py, pr, { T, hl, next: FE.MAPS.findIndex(m => !FE.state.cleared[m.id]) });
+    const pu = PL.pulseV || 0;
+    if (pu > .01) {                                                              // a new tier: a ring of light goes out from the planet
+      const e = 1 - pu;
+      c.globalCompositeOperation = 'lighter';
+      g = c.createRadialGradient(px, py, pr * .9, px, py, pr * (1.15 + .5 * e));
+      g.addColorStop(0, `rgba(255,226,150,${.35 * pu})`); g.addColorStop(1, 'rgba(255,226,150,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(px, py, pr * (1.2 + .5 * e), 0, TAU); c.arc(px, py, pr * .995, 0, TAU, true); c.fill();   // (a ring: not over the planet)
+      c.strokeStyle = `rgba(255,236,180,${.7 * pu * pu})`; c.lineWidth = 2 + 4 * pu;
+      c.beginPath(); c.arc(px, py, pr * (1.02 + .55 * e), 0, TAU); c.stroke();
+      c.globalCompositeOperation = 'source-over';
+    }
     if (L.air > .3 && L.fire > .3) {                                             // auroras
       c.globalCompositeOperation = 'lighter';
       c.strokeStyle = `rgba(120,255,180,${.16 * Math.min(L.air, L.fire) * (.6 + .4 * Math.sin(T * 1.3))})`; c.lineWidth = pr * .035;

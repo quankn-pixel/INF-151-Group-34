@@ -1,7 +1,8 @@
 /* planet.js - the planet, drawn. One renderer for the world page (restore.js) and the mini-map (worldmap.js).
  *
- * The planet starts scorched: basalt split by cracks that glow like embers (also on the night side). As battlefields are won
- * it heals as a whole, toward the living surface, which comes to life with the elements (FE.restore.levels()): earth gives
+ * The planet starts scorched: basalt split by cracks that glow like embers (also on the night side). As the world is restored
+ * (FE.restore.total(): the five restoration tiers, 20% each) life spreads over it in patches, with a soft green front, and the
+ * cracks cool; a new tier sends a pulse of light round it (pulse()). It heals toward the living surface, which comes to life with the elements (FE.restore.levels()): earth gives
  * soil and relief, water seas, fire melts the ice, air an atmosphere and clouds.
  *
  * Every battle has a place on the planet, with a dotted route from each to the next, as far as the next battle (markers,
@@ -12,7 +13,7 @@
  *
  * The surface lives in textures (TW x TH, latitude and longitude), made once in small chunks so the page does not stall.
  * FE.planet: ready(), disc(n), draw(c, disc, x, y, r, o), drawMarkers(c, x, y, r, o), markerAt(px, py, x, y, r), face(i),
- * drag(dx, dy, r), step(dt), NP. Load after config.js and before worldmap.js. */
+ * drag(dx, dy, r), step(dt, still, speed), pulse(), pulseV, heal, NP. Load after config.js and before worldmap.js. */
 FE.module(function (FE) {
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -38,7 +39,7 @@ FE.module(function (FE) {
   const ridge = (x, y, z, oct) => 1 - Math.abs(NOISE(x, y, z, oct) * 2 - 1);      // 1 along thin winding lines: cracks
 
   // ---------------------------------------------------------------- the textures, made in chunks
-  const HGT = new Float32Array(N), WET = new Float32Array(N), CLD = new Float32Array(N);
+  const HGT = new Float32Array(N), WET = new Float32Array(N), CLD = new Float32Array(N), HN = new Float32Array(N);   // HN: when each place heals (0 first .. 1 last)
   const DEAD = new Uint8ClampedArray(N * 3), DEMI = new Float32Array(N);
   const GDEAD = new Uint8Array(N * 4), GFIELD = new Uint8Array(N * 4);           // for the GPU: the scorched ground without baked cracks; edge, cloud, height, wet
   let made = 0;
@@ -50,6 +51,7 @@ FE.module(function (FE) {
         const h = NOISE(px * 2.2 + 10, py * 2.2 + 10, pz * 2.2 + 10, 5), m = NOISE(px * 2.8 + 40, py * 2.8 + 40, pz * 2.8 + 40, 3);
         HGT[i] = h; WET[i] = m;
         CLD[i] = NOISE(px * 3.5 + 70, py * 7 + 70, pz * 3.5 + 70, 4);                 // clouds are stretched along the winds
+        HN[i] = clamp((NOISE(px * 1.7 + 90, py * 1.7 + 90, pz * 1.7 + 90, 4) - .3) / .4 * .8 + (h - .3) * .4, 0, 1);   // big patches; the lowlands a little first
         // the scorched surface: basalt, rusted ash in the lowlands, and cracks that glow
         const hi = clamp((h - .3) / .45, 0, 1), cr = ridge(px * 4.2 + 5, py * 4.2 + 5, pz * 4.2 + 5, 3), cf = ridge(px * 16 + 9, py * 16 + 9, pz * 16 + 9, 2);
         let c = mix([30, 26, 27], [96, 86, 80], Math.pow(hi, .8));
@@ -57,7 +59,7 @@ FE.module(function (FE) {
         c = mix(c, [c[0] * 1.18, c[1] * 1.12, c[2] * 1.1], clamp(NOISE(px * 30, py * 30, pz * 30, 2) - .35, 0, .6));   // grit
         c = mix(c, [150, 148, 150], .5 * clamp((pole - .82 - (h - .5) * .2) / .025, 0, 1));                                  // dirty frost
         GDEAD[i * 4] = c[0]; GDEAD[i * 4 + 1] = c[1]; GDEAD[i * 4 + 2] = c[2]; GDEAD[i * 4 + 3] = 255;
-        GFIELD[i * 4] = 0; GFIELD[i * 4 + 1] = CLD[i] * 255; GFIELD[i * 4 + 2] = h * 255; GFIELD[i * 4 + 3] = m * 255;
+        GFIELD[i * 4] = HN[i] * 255; GFIELD[i * 4 + 1] = CLD[i] * 255; GFIELD[i * 4 + 2] = h * 255; GFIELD[i * 4 + 3] = m * 255;
         const deep = Math.pow(clamp((cr - .955) / .045, 0, 1), 1.5), fine = clamp((cf - .955) / .045, 0, 1) * .5;
         c = mix(c, [14, 10, 10], Math.max(deep * .9, fine));
         DEAD[i * 3] = c[0]; DEAD[i * 3 + 1] = c[1]; DEAD[i * 3 + 2] = c[2];
@@ -113,21 +115,31 @@ FE.module(function (FE) {
   }
   let liveNew = true;                                                            // the GPU copy of the living surface must be sent again
 
-  // ---------------------------------------------------------------- how healed the planet is: the share of battlefields won
+  // ---------------------------------------------------------------- how healed the planet is: the restoration, tier by tier
+  // (0 .. 1: FE.restore.total(), 20% a tier; before restore.js has loaded, the share of battlefields won)
   const TEX = new Uint8ClampedArray(N * 3), AUX = new Float32Array(N * 2);       // AUX: ember glow, sea shine (the CPU renderer)
-  let dirty = true, HEAL = -1;
-  const healed = () => FE.MAPS.filter(m => FE.state.cleared && FE.state.cleared[m.id]).length / NP;
-  function step(dt) {                                                            // it heals over a few seconds after a win
+  let dirty = true, HEAL = -1, PULSE = 0;
+  const healed = () => FE.state.core && FE.state.core.ended ? 1 : FE.restore ?             // (once the game has ended, the world is whole)
+    Math.pow(clamp(FE.restore.total(), 0, 1), .8) :     // (^.8: the first tiers show a little more)
+    FE.MAPS.filter(m => FE.state.cleared && FE.state.cleared[m.id]).length / NP;
+  function step(dt, still) {                                                     // it heals over a few seconds, while you watch
     const t = healed();
+    PULSE = Math.max(0, PULSE - dt * .45);
+    if (still && HEAL >= 0) return;                                              // (still: the ending holds the heal back for a moment)
     if (HEAL < 0) { HEAL = t; dirty = true; }
-    else if (Math.abs(t - HEAL) > .0005) { HEAL += (t - HEAL) * Math.min(1, dt * 1.2); dirty = true; }
+    else if (t !== HEAL) {                                                        // eases in, at most 12% a second (a tier in about 2 s)
+      const d = t - HEAL; HEAL += Math.sign(d) * Math.min(Math.abs(d), Math.max(dt * .02, Math.min(dt * .12, Math.abs(d) * dt * .9))); dirty = true;
+    }
   }
+  // how healed one place is: life reaches the places with a low HN first. 0 everywhere at heal 0, 1 everywhere at heal 1.
+  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const localHeal = (hn, heal) => smooth(hn - .07, hn + .07, heal * 1.14 - .07);
   function compose() {
-    const a = Math.max(0, HEAL);
+    const a = Math.max(0, HEAL), cool = 1 - .55 * a, edge = a > .001 && a < .999 ? 1 : 0;
     for (let i = 0; i < N; i++) {
-      const o = i * 3;
-      TEX[o] = lerp(DEAD[o], LIVE[o], a); TEX[o + 1] = lerp(DEAD[o + 1], LIVE[o + 1], a); TEX[o + 2] = lerp(DEAD[o + 2], LIVE[o + 2], a);
-      AUX[i * 2] = (1 - a) * DEMI[i]; AUX[i * 2 + 1] = SEA[i] * a;
+      const o = i * 3, l = localHeal(HN[i], a), fr = edge * l * (1 - l) * 4;
+      TEX[o] = lerp(DEAD[o], LIVE[o], l) + fr * 22; TEX[o + 1] = lerp(DEAD[o + 1], LIVE[o + 1], l) + fr * 46; TEX[o + 2] = lerp(DEAD[o + 2], LIVE[o + 2], l) + fr * 18;
+      AUX[i * 2] = (1 - l) * cool * DEMI[i]; AUX[i * 2 + 1] = SEA[i] * l;
     }
     dirty = false;
   }
@@ -381,7 +393,7 @@ precision highp float; precision highp int;
 in vec2 vP; out vec4 oc;
 uniform sampler2D uLive, uDead, uField;
 uniform float uRot, uT, uCl, uCth, uRimA, uSun, uGold, uBreathe, uPx, uDetail;
-uniform float uHeal;
+uniform float uHeal, uPulse;
 uniform vec3 uLight, uHalf;
 const float TW = ${TW}.0, TH = ${TH}.0, PI = 3.14159265, TAU = 6.2831853;
 uniform float uTilt;
@@ -405,8 +417,10 @@ void main() {
   // the point on the planet itself (it turns with the ground), for the fine detail
   float lonT = fu / TW * TAU;
   vec3 P = vec3(cos(lat) * cos(lonT), sin(lat), cos(lat) * sin(lonT));
-  float heal = uHeal;
   vec4 fld = texture(uField, uv);
+  // how healed this place is: life spreads in patches (fld.r: the order), with a soft green front where it is arriving
+  float heal = smoothstep(fld.r - 0.07, fld.r + 0.07, uHeal * 1.14 - 0.07);
+  float front = heal * (1.0 - heal) * 4.0 * step(0.001, uHeal) * step(uHeal, 0.999);
   float h = fld.b, hi = clamp((h - 0.3) / 0.45, 0.0, 1.0);
   // the scorched ground: grit, and cracks that glow in the lowlands
   vec3 dead = texture(uDead, uv).rgb;
@@ -433,8 +447,10 @@ void main() {
   float sh = (0.03 + 0.97 * pow(light, 0.85) * 0.9 + 0.1 * soft * soft) * uSun;
   c *= sh;
   // the glow of the broken ground: its cracks (it shows on the night side too)
-  float emi = (1.0 - heal) * (deep * (0.18 + 0.45 * (1.0 - hi)) + fine * 0.12) * uBreathe;
+  float emi = (1.0 - heal) * (1.0 - 0.55 * uHeal) * (deep * (0.18 + 0.45 * (1.0 - hi)) + fine * 0.12) * uBreathe;
   c += emi * vec3(1.0, 0.36, 0.12);
+  c += front * (0.05 + 0.1 * soft) * vec3(0.45, 1.0, 0.5) * uBreathe;                 // the front of the new life
+  c += uPulse * uPulse * (0.06 * heal + 0.22 * front) * vec3(1.0, 0.92, 0.6);                    // a new tier: a wash of light over the living land
   c += lv.a * heal * pow(clamp(dot(n, uHalf), 0.0, 1.0), 60.0) * 0.9 * uSun;      // the sun on the sea
   c += pow(1.0 - nz, 2.2) * uRimA * vec3(0.27, 0.47, 0.82);                          // the air glows at the edge
   float a = clamp((1.0 - sqrt(r2)) * uPx, 0.0, 1.0);
@@ -453,7 +469,7 @@ void main() {
       gl.useProgram(prog);
       const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       const ap = gl.getAttribLocation(prog, 'aPos'); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 0, 0);
-      ['uLive', 'uDead', 'uField', 'uTilt', 'uRot', 'uT', 'uCl', 'uCth', 'uRimA', 'uSun', 'uGold', 'uBreathe', 'uPx', 'uDetail', 'uLight', 'uHalf', 'uHeal']
+      ['uLive', 'uDead', 'uField', 'uTilt', 'uRot', 'uT', 'uCl', 'uCth', 'uRimA', 'uSun', 'uGold', 'uBreathe', 'uPx', 'uDetail', 'uLight', 'uHalf', 'uHeal', 'uPulse']
         .forEach(k => { U[k] = gl.getUniformLocation(prog, k); });
       const mk = (unit, name, data, fmt, nearest) => {
         const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -478,7 +494,7 @@ void main() {
     gl.viewport(0, 0, n, n);
     if (liveNew) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, TX.uLive); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TW, TH, gl.RGBA, gl.UNSIGNED_BYTE, GLIVE); liveNew = false; }
     const L = o.L, T = o.T || 0, cl = clamp(L.air * .8 + L.water * .5 - .25, 0, .9);
-    gl.uniform1f(U.uHeal, Math.max(0, HEAL));
+    gl.uniform1f(U.uHeal, Math.max(0, HEAL)); gl.uniform1f(U.uPulse, PULSE);
     gl.uniform1f(U.uTilt, tilt); gl.uniform1f(U.uRot, rot); gl.uniform1f(U.uT, T); gl.uniform1f(U.uCl, cl); gl.uniform1f(U.uCth, .62 - cl * .3);
     gl.uniform1f(U.uRimA, .22 + .78 * L.air); gl.uniform1f(U.uSun, o.lit ? 1.12 : 1);
     gl.uniform1f(U.uGold, .55 + .45 * Math.sin(T * 3)); gl.uniform1f(U.uBreathe, .84 + .16 * Math.sin(T * 1.6)); gl.uniform1f(U.uPx, n / 2); gl.uniform1f(U.uDetail, clamp((n - 160) / 500, 0, 1));
@@ -498,5 +514,6 @@ void main() {
     return drawCPU(c, D, x, y, r, o);
   }
 
-  FE.planet = { ready, disc, draw, drawMarkers, markerAt, face, drag, step(dt) { step(dt); turn(dt); }, NP, get rot() { return rot; } };
+  FE.planet = { ready, disc, draw, drawMarkers, markerAt, face, drag, step(dt, still, speed) { step(dt * (speed || 1), still); turn(dt); }, NP, get rot() { return rot; },
+    pulse() { PULSE = 1; }, get pulseV() { return PULSE; }, get heal() { return Math.max(0, HEAL); } };
 });
