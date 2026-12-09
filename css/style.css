@@ -36,7 +36,7 @@ body[data-el="earth"] { --c: var(--earth-ink); } body[data-el="fire"] { --c: var
 #pages[data-view="3"] #page2 { transform: translateX(-100%); }
 #pages[data-view="3"] #page3 { transform: none; }
 
-.nav { position: absolute; left: 50%; transform: translateX(-50%); z-index: 6; font: inherit; font-size: .875em; color: var(--muted); background: none; border: 0; padding: 4px 12px; cursor: pointer; letter-spacing: .04em; animation: bobnav 2.8s ease-in-out infinite; }
+.nav { position: absolute; left: 50%; transform: translateX(-50%); z-index: 6; font: inherit; font-size: 1.25em; color: var(--muted); background: none; border: 0; padding: 4px 12px; cursor: pointer; letter-spacing: .04em; animation: bobnav 2.8s ease-in-out infinite; }
 .nav:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
 .nav:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 /* the down link sits in the footer row, between "back." and the footer links, so it never lands on the condense circle,
@@ -128,9 +128,6 @@ body.v3 .footer { display: none; }
 .set-row .size-btns button { font-size: 1.15em; min-width: 1.2em; }
 .set-row .wide { grid-column: 1 / 4; }
 .set-row .confirm { color: #e9eefc; display: flex; gap: 12px; }
-/* TESTING ONLY button, in the settings menu */
-.set-row button.testing { color: #ff8a7a; text-decoration: none; border: 1px dashed currentColor; padding: 1px 9px; letter-spacing: .06em; font-size: .95em; }
-.set-row button.testing:hover { background: color-mix(in srgb, #ff8a7a 12%, transparent); }
 .set-row .set-note { display: block; margin-top: 8px; color: #8d9bc4; font-size: .8em; line-height: 1.4; }
 body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5; }
 
@@ -223,7 +220,8 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
 .u-n { grid-area: n; min-width: 2.6em; text-align: right; font-size: 2em; font-variant-numeric: tabular-nums; }
 .unit button.el { grid-area: buy; width: 10.5em; padding: 8px 0; font-size: 1.1em; white-space: nowrap; text-align: center; }   /* the same size for every unit, with some room inside */
 
-.venture { position: relative; width: min(600px, 100%); display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: auto; }
+/* Venture Forth and the map selector stay in view at the foot of the unit list, which scrolls behind them on a short screen */
+.venture { position: sticky; bottom: 0; z-index: 2; flex-shrink: 0; padding: 6px 0 4px; background: #04060f; width: min(600px, 100%); display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: auto; }
 .venture button.el { font-size: 1.9em; padding: 16px 64px; letter-spacing: .06em; }
 .venture .tip { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: min(26em, 100%); padding: 10px 14px; border: 1px solid rgba(190, 205, 255, .4); background: rgba(6, 9, 26, .96); font-size: 1.05em; line-height: 1.45; text-align: center; opacity: 0; pointer-events: none; transition: opacity .2s ease; }
 .venture .tip b { color: #ff8a7a; font-weight: normal; }
@@ -280,7 +278,8 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
 .node .n-name { line-height: 1.2; }
 .node .n-desc, .node .n-cost { font-size: .75em; font-variant-numeric: tabular-nums; }
 .node .n-desc { margin: 3px 0; }
-.node.soon { border-style: dashed; opacity: .75; }
+.node.big { border-width: 2px; }
+.node.big .n-name { font-size: 1.15em; }
 .node.avail { color: #c3cdef; border-color: rgba(190, 205, 255, .5); }
 .node.can { color: #fff; border-color: #fff; cursor: pointer; box-shadow: 0 0 14px -4px #aebcff; }
 .node.can:hover { background: linear-gradient(rgba(190, 205, 255, .14), rgba(190, 205, 255, .14)), #04060f; }
@@ -333,6 +332,7 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
 .c-panel p { margin: 6px 0; font-size: 1.1em; }
 .c-panel .dim { color: #8d9bc4; font-size: .95em; }
 .c-panel .dust { color: #fff; text-shadow: 0 0 12px rgba(190, 205, 255, .8); }
+.c-panel .reward.gift b { font-size: 2em; line-height: 1.5; }
 .c-panel .reward { margin: 16px 0 6px; padding: 10px 14px; border: 1px solid #fff; box-shadow: 0 0 18px -4px #aebcff; }
 .c-panel .reward b { display: block; font-weight: normal; font-size: 1.3em; letter-spacing: .05em; }
 .rep-table { display: grid; grid-template-columns: auto auto; gap: 0 30px; justify-content: center; text-align: left; margin: 14px 0 4px; }
@@ -352,8 +352,8 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
   .l2-right { border-top: 1px solid rgba(170, 190, 255, .14); overflow-y: visible; }
 }
 
-/* short screens (a laptop browser is often under 760 px tall): layer 2 tightens up so the units and Venture Forth fit */
-@media (max-height: 760px) {
+/* short screens (a laptop browser is often under 820 px tall): layer 2 tightens up so the units and Venture Forth fit */
+@media (max-height: 820px) {
   .l2-right { padding-top: 36px; gap: 8px; }
   .tier-label { font-size: 1.35em; }
   .unit { padding: 8px 0; }
@@ -364,5 +364,11 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
   .crystals { gap: 12px; font-size: 1.45em; }
 }
 /* the core: the middle of the board (a placeholder for now) */
-#node-core { opacity: 1; border-style: solid; border-color: rgba(190, 205, 255, .7); color: #cdd7f5; background: radial-gradient(circle, rgba(150, 175, 255, .28), #04060f 75%); box-shadow: 0 0 26px -4px rgba(150, 175, 255, .8), inset 0 0 18px -8px #aebcff; }
-#node-core .n-name { font-size: 1.15em; letter-spacing: .12em; text-transform: uppercase; }
+#node-core { border: 1px solid rgba(190, 205, 255, .7); color: #cdd7f5; opacity: 1; gap: 5px; cursor: default; box-shadow: 0 0 26px -4px rgba(150, 175, 255, .7);
+  background: radial-gradient(circle, #232b4d, #04060f 75%) #04060f; }   /* solid: no line shows through it */
+#node-core .core-inv { margin-bottom: 8px; font-size: .95em; letter-spacing: .1em; text-transform: uppercase; }
+#node-core .core-inv b { display: block; font-weight: normal; font-size: 1.9em; color: #fff; font-variant-numeric: tabular-nums; }
+#node-core .core-cr { font-size: 1.15em; text-transform: capitalize; font-variant-numeric: tabular-nums; text-shadow: 0 0 10px currentColor; }
+#node-core .core-cr[data-el="air"] { color: var(--air); } #node-core .core-cr[data-el="water"] { color: var(--water); }
+#node-core .core-cr[data-el="earth"] { color: var(--earth); } #node-core .core-cr[data-el="fire"] { color: var(--fire); }
+#node-core .core-cr .g1, .node .n-cost .g1 { display: inline-block; }

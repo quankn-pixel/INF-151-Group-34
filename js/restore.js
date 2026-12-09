@@ -1,35 +1,30 @@
 /* restore.js - layer 1, to the right of the forest: the world page. The planet in the top right corner of layer 1 (the mini-map,
  * worldmap.js), or the right arrow, opens it (once a vessel has grown for the first time).
  *
- * The world is restored in five tiers, one after the other. The bar at the top shows the tier you are in, with its milestones;
- * the line under it says what to do next, and every tier and milestone has a tooltip with its requirements.
+ * Three tiers, one after the other. The bar at the top shows the tier you are in, with its milestones; the line under it says
+ * what to do next, and every tier and milestone has a tooltip with its requirements. The first two restore the world:
  *   1 Structures  your best vessel: 50% = a tier 1 vessel, 100% = a tier 2 vessel.
  *                 Tier 2 opens when a vessel is extinguished and a crystal is gained.
- *   2 Combat      50% = the Outpost cleared, 100% = The Golem cleared (each battle on the way adds its share).
- *                 Tier 3 opens when any golem is researched in the Echoes tree.
- *   3 Buildings   25% for each nexus, of any element (100% = 4 nexuses). Between milestones, each building bought
- *                 adds 1-5% (BLD_STEP), but never past 1% under the next milestone: a new nexus is
- *                 needed for that. A new nexus starts its milestone fresh.
- *                 Tier 4 opens with 4 nexuses, 3 of them of one element.
- *   4 Combat      50% = The City cleared, 90% = Awaken the Primordial cleared, 100% = any primordial researched.
- *                 Tier 5 opens with the research.
- *   5 Goals       four goals of 20% each, in any order (placeholders for now: GOALS). Clearing The Core, the last battle, restores
- *                 the world and wins the game, whatever the goals show (endgame.js ends the game on the last map).
- * The whole bar (total()) is the five tiers side by side, 20% each.
+ *   2 Combat      a third each for the Outpost, The Golem and The Core (each battle on the way adds its share).
+ *                 Clearing The Core restores the world.
+ *   3 Beyond      after the story: every battle past The Core, each worth the same.
+ * total() (how healed the planet is) covers tiers 1 and 2 only.
  *
  * Under the bar is the whole planet (drawn by planet.js): scorched at first, it heals with the restoration (total()): life
  * spreads over it in patches, tier by tier, and each new tier sends a pulse of light round it (STAGES says it in words). Every battle has
  * a place on it (a dot, a stronghold's square, a boss's diamond, the canyon of the pass), joined by a dotted route as far as
  * the next battle. Drag the planet to turn it. Point at a battle in the list and the planet turns it to the front (The Core
- * lights up inside the planet instead); point at a marker on the planet to read about it.
+ * lights up inside the planet instead); point at a marker on the planet to read about it. A battle not yet discovered (not
+ * won, and not where Venture Forth leads) shows as ??? and tells nothing; The Core is always named. Keystone battles (KEYSTONE)
+ * are named and marked early: the Outpost from Tier 2, The Golem once the Outpost is won,
+ * The City from Tier 3, Awaken the Primordial once The City is won.
  * The living land starts barren. An element comes to it once it has
  * given a crystal: the next visit to this page shows it filling the world (minor seas for water, thin clouds for air, softer
  * ice for fire, richer soil for earth), and the elements grow stronger as the world is restored:
  *   earth  richer rock and soil, more relief        water  seas rise and turn blue
  *   fire   the ice caps melt back, warm highlands    air    an atmosphere, then clouds
  *   earth + water: forests. water + air: rain clouds. fire + air: auroras.
- * FE.restore: tier() (1 .. 5, 6 = restored), progress() (0 .. 1 of the current tier), total() (0 .. 1), nexusUp(),
- *   onBuild(n) (buildings.js calls it), levels(), danger().
+ * FE.restore: tier() (1 .. 3, 4 = every battle won), progress() (0 .. 1 of the current tier), total() (0 .. 1), levels().
  * Load after buildings.js and before onboard.js. */
 FE.module(function (FE) {
   const $ = FE.$, TAU = Math.PI * 2, IDS = FE.ELEMENTS.map(e => e.id), FOR = FE.forest;
@@ -43,16 +38,11 @@ FE.module(function (FE) {
   const pc = v => `${Math.floor(v * 100 + 1e-6)}%`;
 
   // ---------------------------------------------------------------- numbers
-  // NOTE (tuning): between Tier 3 milestones, each building bought and each nexus upgrade adds a random 1% to 5% of the tier.
-  const BLD_STEP = [.01, .05];
-  // Tier 5: four goals, 20% each, done in any order. Placeholders for now: give each a real name and test when they are written.
-  const GOALS = [0, 1, 2, 3].map(() => ({ name: '<placeholder>', done: () => false }));
-  const FINAL = 'thecore';                                                         // The Core (config.js): clearing it wins
+  const FINAL = 'thecore';                                                         // The Core (config.js): clearing it restores the world
 
   // ---------------------------------------------------------------- state
-  // tier: the tier reached (it never goes back). bp / bpN: Tier 3's progress between milestones, and the nexus count it is for.
-  // lit: the elements the planet has been shown filling the world. told: toasts already shown.
-  const blank = () => ({ tier: 1, bp: 0, bpN: 0, lit: {}, told: {}, open: false });
+  // tier: the tier reached (it never goes back). lit: the elements the planet has been shown filling the world. told: toasts shown.
+  const blank = () => ({ tier: 1, lit: {}, told: {}, open: false });
   const oldFresh = FE.freshState;
   FE.freshState = () => Object.assign(oldFresh(), { rest: blank() });
   const R = () => {
@@ -66,8 +56,17 @@ FE.module(function (FE) {
   const cl = id => !!(FE.state.cleared && FE.state.cleared[id]);
   const mapIdx = id => FE.MAPS.findIndex(m => m.id === id);
   const mapName = id => (FE.MAPS.find(m => m.id === id) || {}).name || id;
+  // a battle is known (named in the list, marked on the planet) once it is won, or while Venture Forth leads to it, and The Core
+  // always is. Keystone battles show early: the Outpost from restoration Tier 2, The Golem once the
+  // Outpost is won, The City from restoration Tier 3, Awaken the Primordial once The City is won.
+  const KEYSTONE = { outpost: () => R().tier >= 2, golem: () => cl('outpost'), city: () => R().tier >= 3, primordial: () => cl('city') };
+  const known = m => !!m.core || cl(m.id) || m === FE.MAPS[FE.targetIdx()] || !!(KEYSTONE[m.id] && KEYSTONE[m.id]());
+  const HIDDEN = '???';
+  // in the bar and the "Next" line, the battle you are being sent to for the next milestone is always named
+  const nextMark = () => { const T = TIERS[R().tier - 1], m = T && T.marks.find(x => !x.got()); return m && m.id; };
+  const seenName = id => { const m = FE.MAPS.find(x => x.id === id); return m && !known(m) && nextMark() !== id ? HIDDEN : mapName(id); };
   // how to say "clear this battle": The City -> Clear The City. Outpost -> Clear the Outpost. Awaken the Primordial -> Win the Awaken the Primordial battle.
-  const clearIt = id => { const n = mapName(id); return /^The /.test(n) ? `Clear ${n}.` : /\s/.test(n) ? `Win the ${n} battle.` : `Clear the ${n}.`; };
+  const clearIt = id => { const n = seenName(id); if (n === HIDDEN) return 'Win a battle you have not discovered yet.'; return /^The /.test(n) ? `Clear ${n}.` : /\s/.test(n) ? `Win the ${n} battle.` : `Clear the ${n}.`; };
   // the share of a stretch of battles that is won: the maps after `from` (null = from the first map) up to and including `to`.
   // Only clearing `to` itself fills the stretch.
   function stretch(from, to) {
@@ -77,12 +76,8 @@ FE.module(function (FE) {
     let got = 0; for (let i = a; i <= b; i++) if (cl(FE.MAPS[i].id)) got++;
     return Math.min(got, n - 1) / n;
   }
-  const anyGolem = () => FE.GOLEMS.some(g => FE.has('g-' + g.id));
-  const anyPrim = () => FE.PRIMS.some(p => FE.has('p-' + p.id));
   const stat = k => FOR.stat(k) || { buys: 0, ext: 0, best: 0, grows: 0 };
   const crystal = () => IDS.some(k => stat(k).ext > 0) || !!FE.state.layer2;
-  const nexuses = () => FE.bld ? FE.bld.nexusTotal() : 0;               // every nexus you own, of any element
-  const nexus3 = () => !!FE.bld && IDS.some(k => FE.bld.nexusLvl(k) >= 3);
   function vessel() {                                                              // Tier 1: the best vessel, now or ever
     let p = 0;
     IDS.forEach(k => {
@@ -91,12 +86,11 @@ FE.module(function (FE) {
     });
     return clamp(p, 0, 1);
   }
-  function bldProg() {                                                             // Tier 3
-    const n = nexuses(), r = R();
-    if (n !== r.bpN) { r.bpN = n; r.bp = 0; }                                       // a new nexus: its milestone starts fresh
-    return n >= 4 ? 1 : n * .25 + clamp(r.bp, 0, .24);
-  }
-  const goalsDone = () => GOALS.filter(g => g.done()).length;
+  // the battles after The Core, and where one of them sits among them (0 .. 1)
+  const beyond = () => FE.MAPS.slice(mapIdx(FINAL) + 1);
+  const beyondWon = () => beyond().filter(m => cl(m.id)).length;
+  const beyondAt = id => (mapIdx(id) - mapIdx(FINAL)) / beyond().length;
+  const battle = (id, at) => ({ at, id, get label() { return seenName(id); }, get how() { return clearIt(id); }, got: () => cl(id) });
 
   // at: where a milestone sits in its tier (0 .. 1). got(): it is reached. how: what to do for it.
   const TIERS = [
@@ -104,57 +98,43 @@ FE.module(function (FE) {
       marks: [{ at: .5, label: 'Tier 1 vessel', how: 'Grow your vessel to tier 1.', got: () => vessel() >= .5 },
               { at: 1, label: 'Tier 2 vessel', how: 'Grow your vessel to tier 2.', got: () => vessel() >= 1 }],
       gate: 'Extinguish your vessel and gain a crystal.' },
-    { name: 'Combat', short: 'Clear the Outpost, then The Golem. Every battle on the way counts.',
-      prog: () => .5 * stretch(null, 'outpost') + .5 * stretch('outpost', 'golem'), done: () => cl('golem') && anyGolem(),
-      marks: [{ at: .5, label: mapName('outpost'), how: clearIt('outpost'), got: () => cl('outpost') },
-              { at: 1, label: mapName('golem'), how: clearIt('golem'), got: () => cl('golem') }],
-      gate: 'Research any golem in the Echoes tree.' },
-    { name: 'Buildings', short: 'Own nexuses: 25% each. Buildings add a little between them.', prog: bldProg, done: () => nexuses() >= 4 && nexus3(),
-      marks: [1, 2, 3, 4].map(n => ({ at: n * .25, label: `${n} nex${n === 1 ? 'us' : 'uses'}`, got: () => nexuses() >= n,
-        how: n === 1 ? 'Own a nexus. The first one is free on the building map.' : `Own ${n} nexuses, of any element.` })),
-      gate: 'Own 3 nexuses of one element.' },
-    { name: 'Combat', short: 'Clear The City, then Awaken the Primordial, then research a primordial.',
-      prog: () => anyPrim() ? 1 : .5 * stretch('golem', 'city') + .4 * stretch('city', 'primordial'), done: anyPrim,
-      marks: [{ at: .5, label: mapName('city'), how: clearIt('city'), got: () => cl('city') },
-              { at: .9, label: mapName('primordial'), how: clearIt('primordial'), got: () => cl('primordial') },
-              { at: 1, label: 'Research', how: 'Research any primordial in the Echoes tree.', got: anyPrim }],
-      gate: 'Research any primordial in the Echoes tree.' },
-    { name: 'Goals', short: `Four goals in any order, 20% each. Clearing ${mapName(FINAL)} restores the world.`,
-      prog: () => cl(FINAL) ? 1 : goalsDone() * .2, done: () => cl(FINAL),
-      marks: [], gate: `Clear ${mapName(FINAL)}, the last battle.` }
+    { name: 'Combat', get short() { return `Win the key battles: ${seenName('outpost')}, ${seenName('golem')}, then ${mapName(FINAL)}. Every battle on the way counts.`; },
+      prog: () => cl(FINAL) ? 1 : (stretch(null, 'outpost') + stretch('outpost', 'golem') + stretch('golem', FINAL)) / 3, done: () => cl(FINAL),
+      marks: [battle('outpost', 1 / 3), battle('golem', 2 / 3), battle(FINAL, 1)],
+      get gate() { return `Clear ${mapName(FINAL)}.`; } },
+    { name: 'Beyond', get short() { return `Clear every battle past ${mapName(FINAL)} (unfinished content).`; },
+      prog: () => beyondWon() / beyond().length, done: () => beyondWon() === beyond().length,
+      get marks() {
+        return [battle('city', beyondAt('city')), battle('primordial', beyondAt('primordial')),
+          { at: 1, label: 'Every battle', how: `Win every battle past ${mapName(FINAL)} (${beyondWon()} of ${beyond().length} so far).`, got: () => beyondWon() === beyond().length }];
+      },
+      get gate() { return `Clear every battle past ${mapName(FINAL)}.`; } }
   ];
 
   const tier = () => R().tier;
+  const RESTORED = 2;                                                              // the tiers that heal the world
   const progress = () => tier() > TIERS.length ? 1 : clamp(TIERS[tier() - 1].prog(), 0, 1);
-  const total = () => tier() > TIERS.length ? 1 : (tier() - 1 + progress()) / TIERS.length;
-  const nexusUp = () => tier() >= 3;
-  const danger = () => 1 + Math.floor(clamp(total(), 0, 1) * 9);
+  const total = () => tier() > RESTORED ? 1 : (tier() - 1 + progress()) / RESTORED;
   // what to do next in the current tier: the first milestone not reached, else what opens the next tier
   function nextStep() {
-    const t = tier(); if (t > TIERS.length) return 'The world is restored.';
+    const t = tier(); if (t > TIERS.length) return 'Every battlefield is yours.';
     const T = TIERS[t - 1], m = T.marks.find(x => !x.got());
-    if (t === 3 && m && nexuses() > 0) return `${m.how} Each building you buy adds 1-5% up to ${pc(m.at - .01)}.`;
-    if (t === 5) return `Finish the goals, in any order (20% each). ${T.gate} It restores the world, whatever the goals show.`;
-    return m ? m.how : `${T.gate} That opens Tier ${t + 1}: ${TIERS[t].name}.`;
+    return m ? m.how : t < TIERS.length ? `${T.gate} That opens Tier ${t + 1}: ${TIERS[t].name}.` : T.gate;
   }
-  function onBuild(n) {                                                            // buildings.js: n buildings bought, or a nexus upgraded
-    if (tier() !== 3) return;
-    const r = R(); bldProg();
-    for (let i = 0; i < (n || 1); i++) r.bp = Math.min(.24, r.bp + lerp(BLD_STEP[0], BLD_STEP[1], Math.random()));
-    if (FE.view === 5) renderTop();
-  }
-  // move up a tier when its requirement is met (tiers never go back)
+  // move up a tier when its requirement is met (tiers never go back). The Core restores the world, whatever the vessel did.
   function climb() {
-    const r = R();
-    if (cl(FINAL) && r.tier <= TIERS.length) { r.tier = TIERS.length + 1; if (FE.planet && FE.planet.pulse) FE.planet.pulse(); return; }
-    while (r.tier <= TIERS.length - 1 && TIERS[r.tier - 1].done()) {
-      r.tier++;
-      if (FE.planet && FE.planet.pulse) FE.planet.pulse();
-      if (FE.sfx) FE.sfx('discover');
-      if (!r.told['t' + r.tier]) { r.told['t' + r.tier] = true; FE.toast(`The world is restored to Tier ${r.tier}: ${TIERS[r.tier - 1].name}. ${TIERS[r.tier - 1].short}`, 7000); }
+    const r = R(), was = r.tier;
+    if (cl(FINAL) && r.tier <= RESTORED) r.tier = RESTORED + 1;
+    while (r.tier <= TIERS.length && TIERS[r.tier - 1].done()) r.tier++;
+    if (r.tier === was) return;
+    if (FE.planet && FE.planet.pulse) FE.planet.pulse();
+    if (FE.sfx) FE.sfx('discover');
+    if (r.tier <= TIERS.length && !r.told['t' + r.tier]) {
+      r.told['t' + r.tier] = true;
+      FE.toast(`${r.tier > RESTORED ? 'The world is restored.' : 'Restoration'} Tier ${r.tier}: ${TIERS[r.tier - 1].name}. ${TIERS[r.tier - 1].short}`, 7000);
     }
   }
-  FE.restore = { tier, progress, total, nexusUp, onBuild, danger, nextStep, TIERS, GOALS, levels: () => levels() };
+  FE.restore = { known, tier, progress, total, nextStep, TIERS, levels: () => levels() };
 
   // ---------------------------------------------------------------- page and styles
   const css = document.createElement('style');
@@ -177,7 +157,6 @@ FE.module(function (FE) {
 .rs-bar .mk.got{border-color:#9fe8c0}
 .rs-marks{position:relative;height:1.4em;margin-top:4px;font-size:.8em;color:#8d9bc4}
 .rs-marks span{position:absolute;transform:translateX(-50%);white-space:nowrap;cursor:default}.rs-marks span.got{color:#9fe8c0}.rs-marks span.end{transform:translateX(-100%)}
-.rs-goals{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:6px;font-size:.85em;color:#8d9bc4}.rs-goals span.got{color:#9fe8c0}
 .rs-next{margin:6px 0 0;font-size:.9em;color:#ffe6a8;text-shadow:0 0 8px #000}.rs-next b{font-weight:normal;color:#aab4d8}
 .rs-info{position:absolute;left:24px;bottom:52px;z-index:2;max-width:min(26em,40vw);font-size:.88em;line-height:1.45;color:#aab4d8;text-shadow:0 0 8px #000}
 .rs-list{position:absolute;right:24px;top:150px;bottom:56px;z-index:2;width:17em;overflow:auto;padding:14px 10px 12px;box-sizing:border-box;font-size:.88em;
@@ -189,6 +168,7 @@ FE.module(function (FE) {
 .rs-row i{font-style:normal;font-size:.78em;text-align:right;color:#5d6890;font-variant-numeric:tabular-nums}
 .rs-row.on{color:#d8e0f6}.rs-row.on i{color:#9fe8c0}
 .rs-row.next{color:#ffe6a8}.rs-row.next i{color:#ffd36b}
+.rs-row.hid{color:#4b557a;letter-spacing:.3em}.rs-row.hid:hover{background:none;color:#4b557a}
 .rs-row b{font-weight:normal}.rs-row em{font-style:normal;font-size:.82em;color:#8d9bc4;display:block}
 .rs-row.el i{width:.55em;height:.55em;border-radius:50%;justify-self:end;margin-right:.3em;background:var(--c);box-shadow:0 0 6px var(--c);opacity:.35}.rs-row.el.on i{opacity:1}
 @media (max-width:860px){.rs-top{left:14px;right:14px}.rs-info{max-width:none;right:60px}.rs-tiers span{padding:3px 4px}.rs-list{display:none}}`;
@@ -198,14 +178,14 @@ FE.module(function (FE) {
   page.className = 'page'; page.id = 'pageR'; page.setAttribute('aria-label', 'the restoration of the world'); page.setAttribute('aria-hidden', 'true'); page.inert = true;
   page.innerHTML = `<canvas id="rs-cv" aria-hidden="true"></canvas>
     <header class="rs-top"><h2>The World, Restored <span id="rs-pct"></span></h2><div class="rs-tiers" id="rs-tiers"></div>
-      <div class="rs-bar" id="rs-bar"></div><div class="rs-marks" id="rs-marks"></div><div class="rs-goals" id="rs-goals"></div><p class="rs-next" id="rs-next"></p></header>
+      <div class="rs-bar" id="rs-bar"></div><div class="rs-marks" id="rs-marks"></div><p class="rs-next" id="rs-next"></p></header>
     <aside class="rs-list" id="rs-list" aria-label="the battlefields"></aside>
     <p class="rs-info" id="rs-info"></p>
     <button class="side-nav left" id="rs-back" type="button">&#9664; layer 1</button>`;
   $('pages').appendChild(page);
   $('rs-back').addEventListener('click', () => FE.goto(0));
 
-  const unlocked = () => !!(FE.bld && FE.bld.open());
+  const unlocked = () => !!(FE.bld && FE.bld.open()) || !!(FE.onboard && FE.onboard.open('map'));   // open as soon as the planet appears in the corner (onboard.js 'map')
   const oldGoto = FE.goto;
   FE.goto = function (v, instant) {
     if (v === 5 && !unlocked()) return;
@@ -220,21 +200,17 @@ FE.module(function (FE) {
   function renderTop() {
     climb();
     const t = tier(), over = t > TIERS.length, T = TIERS[Math.min(t, TIERS.length) - 1], p = progress();
-    $('rs-pct').textContent = over ? 'the world is restored' : `Tier ${t} of ${TIERS.length}: ${T.name} · ${pc(p)}`;
+    $('rs-pct').textContent = over ? 'every battlefield is yours' : `${t > RESTORED ? 'restored · ' : ''}Tier ${t} of ${TIERS.length}: ${T.name} · ${pc(p)}`;
     const chips = TIERS.map((x, i) => `<span class="${i + 1 < t ? 'done' : i + 1 === t ? 'cur' : ''}" data-t="${i + 1}">Tier ${i + 1} · ${x.name}</span>`).join('');
-    let bar = `<i class="fill" style="width:${(p * 100).toFixed(2)}%"></i>`, marks = '', goals = '';
+    let bar = `<i class="fill" style="width:${(p * 100).toFixed(2)}%"></i>`, marks = '';
     if (!over) T.marks.forEach((m, i) => {
       const got = m.got() ? ' got' : '';
       bar += `<span class="mk${got}" style="left:calc(${m.at * 100}% - ${m.at >= 1 ? 2 : 1}px)" data-m="${i}"></span>`;
       marks += `<span class="${got}${m.at >= .85 ? ' end' : ''}" style="left:${m.at * 100}%" data-m="${i}">${m.label}</span>`;
     });
-    if (!over && t === 5) {
-      GOALS.forEach((g, i) => { goals += `<span class="${g.done() ? 'got' : ''}" data-g="${i}">${g.done() ? '✓' : '○'} Goal ${i + 1}: ${g.name} (20%)</span>`; });
-      goals += `<span class="${cl(FINAL) ? 'got' : ''}" data-g="core">${cl(FINAL) ? '✓' : '○'} ${mapName(FINAL)}: the world is restored</span>`;
-    }
-    const sig = chips + bar + marks + goals;
-    if (sig !== topSig) { topSig = sig; $('rs-tiers').innerHTML = chips; $('rs-bar').innerHTML = bar; $('rs-marks').innerHTML = marks; $('rs-goals').innerHTML = goals; }
-    const nx = `<b>Next:</b> ${nextStep()}`; if ($('rs-next').innerHTML !== nx) $('rs-next').innerHTML = nx;
+    const sig = chips + bar + marks;
+    if (sig !== topSig) { topSig = sig; $('rs-tiers').innerHTML = chips; $('rs-bar').innerHTML = bar; $('rs-marks').innerHTML = marks; }
+    const nx = R().tier > TIERS.length ? nextStep() : `<b>Next:</b> ${nextStep()}`; if ($('rs-next').innerHTML !== nx) $('rs-next').innerHTML = nx;
     const lv = levels(), parts = [];
     if (lv.earth > .05) parts.push('the rock grows richer'); if (lv.water > .05) parts.push('seas gather'); if (lv.fire > .05) parts.push('the ice draws back');
     if (lv.air > .05) parts.push('air thickens'); if (Math.min(lv.earth, lv.water) > .15) parts.push('forests take root');
@@ -247,10 +223,8 @@ FE.module(function (FE) {
   function tierTip(i) {
     const T = TIERS[i], n = i + 1, st = n < tier() ? '<span class="t-good">Done.</span>' : n === tier() ? `<span class="t-dim">Now: ${pc(progress())}.</span>` : '<span class="t-dim">Not open yet.</span>';
     const list = T.marks.map(m => `${pc(m.at)}: ${m.how}`).join('<br>');
-    const goals = n === 5 ? GOALS.map((g, j) => `Goal ${j + 1} (20%): ${g.name}`).join('<br>') : '';
-    return `<b>Tier ${n}: ${T.name}</b>${T.short}<br>${list || goals}`
-      + (n === 3 ? '<br>Between milestones, each building bought adds 1-5%, up to 1% under the next milestone.' : '')
-      + `<br>${n < TIERS.length ? `To reach Tier ${n + 1}: ${T.gate}` : `${T.gate} It restores the world and wins the game.`}<br>${st}`;
+    return `<b>Tier ${n}: ${T.name}</b>${T.short}<br>${list}`
+      + (n === 1 ? `<br>To reach Tier 2: ${T.gate}` : n === RESTORED ? `<br>${T.gate} It restores the world.` : '') + `<br>${st}`;
   }
   if (FE.tip) {
     FE.tip($('rs-tiers'), (el, t) => { const s = t.closest && t.closest('[data-t]'); return s ? tierTip(+s.dataset.t - 1) : ''; }, 'bottom');
@@ -260,18 +234,12 @@ FE.module(function (FE) {
       return `<b>${pc(m.at)}: ${m.label}</b>${m.how}<br>${m.got() ? '<span class="t-good">Reached.</span>' : '<span class="t-dim">Not reached yet.</span>'}`;
     };
     FE.tip($('rs-bar'), markTip, 'bottom'); FE.tip($('rs-marks'), markTip, 'bottom');
-    FE.tip($('rs-goals'), (el, t) => {
-      const s = t.closest && t.closest('[data-g]'); if (!s) return '';
-      return s.dataset.g === 'core' ? `<b>${mapName(FINAL)}</b>The last battle. Clearing it restores the world and wins the game, whatever the goals show.`
-        : `<b>Goal ${+s.dataset.g + 1}</b>${GOALS[+s.dataset.g].name}. Worth 20%. The goals can be done in any order.`;
-    }, 'bottom');
   }
 
   // ---------------------------------------------------------------- the planet
   // what the planet looks like in each tier (the last one: restored)
   const STAGES = ['The planet is scorched, and its cracks still burn.', 'The cracks cool. The first patches of the old land come back.',
-    'Life spreads out in patches, and the fires sink lower.', 'Most of the land lives again. Only scars are left.',
-    'A few scars are left. The heart of the world waits.', 'The world is whole again.'];
+    'The world is whole again.'];
   // levels: how alive the planet is in each element, 0 .. 1. An element that has given a crystal starts at a fifth, and every
   // element there grows with the whole restoration.
   const levels = () => { const w = total(); return Object.fromEntries(IDS.map(k => [k, stat(k).ext > 0 ? .2 + .8 * w : 0])); };
@@ -294,20 +262,20 @@ FE.module(function (FE) {
   function renderList() {
     if (!FE.world) return;
     const W = FE.world, n = FE.MAPS.length, core = FE.state.core || {};
-    const maps = FE.MAPS.map((m, i) => { const a = W.mapInfo(i); return `<div class="rs-row ${a.on ? 'on' : a.next ? 'next' : ''}${hl === i ? ' hl' : ''}" data-i="${i}"><i>${a.on ? '&#10003;' : i + 1}</i><b>${m.name}</b></div>`; }).join('');
+    const maps = FE.MAPS.map((m, i) => { const a = W.mapInfo(i); if (!known(m)) return `<div class="rs-row hid" aria-label="undiscovered battlefield"><i>${i + 1}</i><b>${HIDDEN}</b></div>`; return `<div class="rs-row ${a.on ? 'on' : a.next ? 'next' : ''}${hl === i ? ' hl' : ''}" data-i="${i}"><i>${a.on ? '&#10003;' : i + 1}</i><b>${m.name}</b></div>`; }).join('');
     const els = IDS.map(k => { const a = W.elInfo(k); return `<div class="rs-row el ${a.on ? 'on' : ''}" data-el="${k}" style="--c:${FE.PAL[k].glow}"><i></i><span><b>${a.name}</b><em>${a.state}</em></span></div>`; }).join('');
     const html = `<h4>Battlefields <span>${W.cleared()} / ${n}</span></h4>${maps}<h4>The forest below</h4>${els}`
-      + `<h4>The heart of the world</h4><div class="rs-row ${core.ended ? 'on' : ''}" data-heart="1"><i>${core.ended ? '&#10003;' : '&middot;'}</i><span><b>${core.ended ? 'Freed' : 'Lost'}</b><em>${core.ended ? 'It beats again.' : 'Clear every battle to free it.'}</em></span></div>`;
+      + `<h4>The heart of the world</h4><div class="rs-row ${core.ended ? 'on' : ''}" data-heart="1"><i>${core.ended ? '&#10003;' : '&middot;'}</i><span><b>${core.ended ? 'Freed' : 'Lost'}</b><em>${core.ended ? 'It beats again.' : `Clear ${mapName(FINAL)} to free it.`}</em></span></div>`;
     if (html !== listSig) { listSig = html; list.innerHTML = html; }
   }
   // the info box: at once, beside the row or under the pointer (FE.tipAt), not after the shared box's pause
   function rowTip(r) {
-    const W = FE.world; if (!r || !W) return '';
+    const W = FE.world; if (!r || !W || r.classList.contains('hid')) return '';
     if (r.dataset.i) return W.tipHtml(W.mapInfo(+r.dataset.i));
     if (r.dataset.el) return W.tipHtml(W.elInfo(r.dataset.el));
     const core = FE.state.core || {};
     return `<b>The heart of the world</b><span class="${core.ended ? 't-good' : 't-dim'}">${core.ended ? 'freed' : 'lost'}</span><br>Deep under the dead planet. It was lost when the world broke.`
-      + (core.ended ? '' : `<br><span class="t-dim">Clear ${FE.MAPS[FE.MAPS.length - 1].name} to free it.</span>`);
+      + (core.ended ? '' : `<br><span class="t-dim">Clear ${mapName(FINAL)} to free it.</span>`);
   }
   function overRow(e) {
     const r = e.target.closest && e.target.closest('.rs-row');

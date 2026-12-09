@@ -1,4 +1,4 @@
-/* forestplay.js - quests for layer 1. Load after forest.js.
+/* forestplay.js - quests for layer 1. DISABLED: no Quests button, no offers, no tutorial step (the code stays in case they come back). Load after forest.js.
  *
  * The quests open with the building map (buildings.js, to the left of the forest). Their button stays on layer 1, under the
  * goal line, because what they give is for layer 1. (There are no mini-games any more.)
@@ -50,7 +50,7 @@ FE.module(function (FE) {
 
   const hud = document.createElement('div');
   hud.className = 'fp-hud';
-  hud.innerHTML = '<button class="el fp-b" id="fp-qb" type="button" hidden>Quests</button><div class="chips" id="fp-chips"></div>';
+  hud.innerHTML = '<div class="chips" id="fp-chips"></div>';
   $('fz-goal').parentNode.appendChild(hud);
 
   // ---------------------------------------------------------------- rewards
@@ -74,7 +74,7 @@ FE.module(function (FE) {
     e.count += gain; pop(w.x, w.y - 20, `+${FE.fmt(gain)} ${w.el}`); dropWisp(w); FOR.burst(w.el, 10); FOR.render(); FE.save();
   }
   const gone = () => false;                                                                  // (layer 1 is never gone)
-  const questsOpen = () => !!(FE.bld && FE.bld.open());                                       // the quests come with the building map (there is no quest building any more)
+  const questsOpen = () => false;                                                            // QUESTS ARE DISABLED: no offers are ever made and there is no Quests button
   const home = () => FOR.place();
   setInterval(() => {                                                                        // wisps drift, wander and fade
     if (gone()) { wisps.slice().forEach(dropWisp); return; }
@@ -111,7 +111,7 @@ FE.module(function (FE) {
     if (id === 'wisps') { spawnWisps(3 + 2 * p); return `${3 + 2 * p} wisps drift out of the dark. Catch them.`; }
     if (id === 'gift') { const n = 2 + 2 * p, hi = FOR.gift(r.b, n); return `The ${home()} gives you ${n} ${FOR.nm(r.b, el, 0)}${hi ? `, and they evolved into a ${FOR.nm(r.b, el, hi)}` : ''}.`; }
     if (id === 'echo') { const n = 15 + 10 * p; P().echo += n; return `Your next ${n} clicks fill the Tending ring six times as fast.`; }
-    if (id === 'vein') { const add = FOR.tierCost(e.tier) * (.15 + .1 * p); e.count += add; FOR.burst(el, 24); return `A rich vein: +${FE.fmt(add)} ${el}.`; }
+    if (id === 'vein') { const add = (FOR.tierCost(e.tier) || 1500) * (.15 + .1 * p); e.count += add; FOR.burst(el, 24); return `A rich vein: +${FE.fmt(add)} ${el}.`; }
     if (id === 'crystal') { FE.state.crystals[el]++; FE.state.layer2 = true; FOR.burst(el, 30); return `A crystal of ${el} glints in the dirt.`; }
     const mu = 2 + .5 * p, secs = 60 + 30 * p;                                               // warmth
     if (!buffOn() || P().buff.mult <= mu) P().buff = { mult: mu, end: Date.now() + secs * 1000 };
@@ -201,15 +201,11 @@ FE.module(function (FE) {
   }, 250);
 
   FOR.showQuests = showQuests; FOR.reward = applyReward; FOR.rollReward = rollReward;
-  $('fp-qb').addEventListener('click', showQuests);
 
   // ---------------------------------------------------------------- the strip under the goal line
   let lastChips = '';
   function renderHud() {
     const p = P(), q = Q(), now = Date.now(), c = [], chip = (t, cls) => c.push(`<span class="chip ${cls || ''}">${t}</span>`);
-    const qb = $('fp-qb');
-    qb.hidden = !(questsOpen() || q.active);
-    qb.classList.toggle('ping', !qb.hidden && !q.active && q.offers.length > 0);
     if (q.active) chip(`quest: ${q.active.kind === 'gen' ? `gather ${FE.fmt(q.active.x)}` : q.active.kind === 'frenzy' ? `click ×${q.active.x}` : q.active.kind === 'fuse' ? 'evolve a build' : q.active.kind === 'grow' ? 'grow a vessel' : 'buy nothing'} · ${mmss(q.active.end - now)}`, 'quest');
     if (buffOn()) chip(`warm spell ×${p.buff.mult} · ${mmss(p.buff.end - now)}`, 'good');
     if (p.echo > 0) chip(`echo: ${p.echo} clicks ×6 ring`, 'good');

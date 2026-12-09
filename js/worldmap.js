@@ -3,7 +3,7 @@
  * It is a small live view of the same planet as the world page (restore.js), drawn by planet.js:
  *   the planet      scorched at first; it heals as battlefields are won. The battles won and the next one are marked on it,
  *                   with the route between them (planet.js drawMarkers). Gold: the next battle.
- *   the ring        the five tiers of restoration (restore.js): a tier done is full, the current tier fills in gold.
+ *   the ring        the three tiers on the world page (restore.js): a tier done is full, the current tier fills in gold.
  * Click it to open the world page (to the right of layer 1), with the whole planet and the list of battlefields.
  *
  * It also remembers, in state.world, the largest vessel each element has grown and whether it has given a crystal (the forest
@@ -20,7 +20,7 @@ FE.module(function (FE) {
   FE.freshState = () => Object.assign(oldFresh(), { world: blank() });
   if (!FE.state.world) FE.state.world = blank();
   const Wd = () => FE.state.world || (FE.state.world = blank());
-  const MAXT = FOR ? FOR.MAX_T : 3;
+  const maxT = () => FOR ? FOR.maxT() : 2;
   function track() {
     const s = FE.state, w = Wd(), f = s.forest;
     IDS.forEach(k => {
@@ -42,10 +42,10 @@ FE.module(function (FE) {
   }
   function elInfo(k) {
     const e = FE.state.forest ? FE.state.forest.els[k] : null, best = Wd().best[k], gem = Wd().gem[k], nm = t => FOR ? FOR.vname(k, t) : `tier ${t}`;
-    return { name: k[0].toUpperCase() + k.slice(1), state: best ? `vessel ${best} of ${MAXT}${gem ? ' · crystal' : ''}` : 'dark', cls: best ? 't-good' : 't-dim', on: best > 0,
-      text: (best ? `Largest vessel so far: ${nm(best)} (tier ${best} of ${MAXT}).` : `No ${k} vessel has grown yet.`)
+    return { name: k[0].toUpperCase() + k.slice(1), state: best ? `vessel ${best} of ${maxT()}${gem ? ' · crystal' : ''}` : 'dark', cls: best ? 't-good' : 't-dim', on: best > 0,
+      text: (best ? `Largest vessel so far: ${nm(best)} (tier ${best} of ${maxT()}).` : `No ${k} vessel has grown yet.`)
         + (e && e.tier !== best ? ` Now: ${nm(e.tier)}.` : '') + (gem ? ' A crystal has come out of it.' : ` No ${k} crystal yet.`),
-      todo: best < MAXT ? `Grow the ${k} vessel.` : gem ? '' : 'Extinguish the vessel for a crystal.' };
+      todo: best < maxT() ? `Grow the ${k} vessel.` : gem ? '' : 'Extinguish the vessel for a crystal.' };
   }
   const tipHtml = a => `<b>${a.name}</b><span class="${a.cls}">${a.state}</span><br>${a.text}${a.todo ? `<br><span class="t-dim">${a.todo}</span>` : ''}`;
 
@@ -85,8 +85,8 @@ FE.module(function (FE) {
     c.fillStyle = g; c.beginPath(); c.arc(mid, mid, r * 1.35, 0, TAU); c.fill();
     if (!PL.draw(c, disc, mid, mid, r, { L, T })) { c.fillStyle = '#0b0d14'; c.beginPath(); c.arc(mid, mid, r, 0, TAU); c.fill(); }
     else PL.drawMarkers(c, mid, mid, r, { mini: true, T, next: FE.MAPS.findIndex(m => !FE.state.cleared[m.id]) });
-    // the ring: the five tiers of restoration. Done: full, pale green. The current one: filled in gold, as far as it has come.
-    const RS = FE.restore, all = RS && RS.TIERS ? RS.TIERS.length : 5, t = RS && RS.tier ? RS.tier() : 1, pr = RS && RS.progress ? RS.progress() : 0;
+    // the ring: the three tiers. Done: full, pale green. The current one: filled in gold, as far as it has come.
+    const RS = FE.restore, all = RS && RS.TIERS ? RS.TIERS.length : 3, t = RS && RS.tier ? RS.tier() : 1, pr = RS && RS.progress ? RS.progress() : 0;
     const rr = s * .445, gap = .16, lw = Math.max(1.5, s * .022);
     c.lineCap = 'round'; c.lineWidth = lw;
     for (let i = 0; i < all; i++) {

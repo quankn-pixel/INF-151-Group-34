@@ -1,10 +1,10 @@
 /* endgame.js - the story's spine. The player's goal is to take the whole surface back from what holds the dead planet.
  * Nothing cosmic is left in the game (no stars, no galaxy, no core to choose): the battles of layer 2 are the road.
  *   Breach the Surface   cleared -> the vessel scene moves from the cave to the dark forest on the surface (forest.js sceneMode)
- *   the last map         cleared -> the story ends: a few lines of story, then the win screen (the last entry of FE.MAPS,
- *                        The Core). It also restores the world (restore.js), whatever the restoration tiers show.
+ *   The Core             cleared -> the story ends: a few lines of story, then the win screen. It also restores the
+ *                        world (restore.js), whatever the restoration tiers show. The maps after it are post-game.
  * State: FE.state.core = { got, ended, victory }, kept in step with FE.state.cleared:
- *   got = the surface is won, victory = the settlement is taken, ended = the last map is cleared.
+ *   got = the surface is won, victory = the settlement is taken, ended = The Core is cleared.
  * Merged from Jerry's build (the story spine) and henry/gold-master (the win screen). Load after combat.js and before ui.js. */
 FE.module(function (FE) {
   const $ = FE.$;
@@ -14,7 +14,7 @@ FE.module(function (FE) {
   if (!FE.state.core) FE.state.core = blank();
   const C = () => FE.state.core;
   const cl = id => !!(FE.state.cleared && FE.state.cleared[id]);
-  const LAST = () => FE.MAPS[FE.MAPS.length - 1];
+  const CORE = () => FE.MAPS.find(m => m.core);
 
   const css = document.createElement('style');
   css.textContent = `#eg-end{position:fixed;inset:0;z-index:90;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;text-align:center;font-family:"Times New Roman",serif;padding:30px;overflow:auto;
@@ -36,6 +36,11 @@ background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140
 #eg-cv{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 #eg-end .end-story,#eg-end .end-card{position:relative;z-index:1}#eg-end .end-skip{z-index:1}
 #eg-end.scene .end-story{position:absolute;left:0;right:0;bottom:9%;padding:0 30px}
+#eg-note{position:fixed;inset:0;z-index:95;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(2,3,10,.82);color:#fff;font-family:"Times New Roman",serif;text-align:center;overflow:auto}
+#eg-note div{max-width:30em;margin:auto;padding:26px 30px;border:1px solid #ffd36b;border-radius:12px;background:#080b1a;box-shadow:0 0 40px -12px rgba(255,211,107,.6);line-height:1.5}
+#eg-note h3{margin:0 0 10px;font-weight:normal;font-size:1.5em;letter-spacing:.08em;color:#ffe6a8}#eg-note p{margin:0 0 18px;font-size:1.1em;color:#d8e0f6}
+#eg-note button{font:inherit;color:#fff;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.75);border-radius:6px;padding:8px 26px;cursor:pointer}
+#eg-note button:hover,#eg-note button:focus-visible{background:rgba(190,205,255,.18)}
 #eg-end.scene .end-card{padding:24px 30px;border-radius:14px;background:rgba(2,3,10,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);box-shadow:0 0 60px -12px rgba(255,211,107,.4)}`;
   document.head.appendChild(css);
 
@@ -132,14 +137,13 @@ background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140
   function ending(again) {
     if ((C().ended && !again) || $('eg-end')) return;
     if (!C().ended) { C().ended = true; C().endedAt = Date.now(); C().endPlayed = FE.state.played; FE.save(); }
-    // TODO(group): Jerry's lines were written for "The Primordial" as the last fight; the last map is now LAST().name
-    const lines = LAST().core ? ['The army reaches the heart of the world.', 'Every speck pours itself into the core, and the elements wake together: water, earth, air and fire.', 'The world is restored.']
-      : [`${LAST().name} falls.`, 'The old thing that held this ground lies still, and the wind moves for the first time since the planet died.', 'The land is yours to restore.'];
+    const lines = ['The army reaches the heart of the world.', 'Every speck pours itself into the core, and the elements wake together: water, earth, air and fire.', 'The world is restored.'];
+    const story_maps = FE.MAPS.slice(0, FE.MAPS.indexOf(CORE()) + 1);            // the battles up to The Core: what comes after is post-game
     const gol = (FE.state.cores || []).filter(c => c.el).length, pt = FE.primType ? FE.primType() : null;
     const big = [gol ? `${gol} golem${gol === 1 ? '' : 's'}` : '', pt ? pt.name : ''].filter(Boolean).join(' · ');
     const stats = [
       ['Time to win', longTime(C().endPlayed != null ? C().endPlayed : FE.state.played)],
-      ['Battlefields reclaimed', `${FE.MAPS.filter(m => FE.state.cleared[m.id]).length} / ${FE.MAPS.length}`],
+      ['Battlefields reclaimed', `${story_maps.filter(m => FE.state.cleared[m.id]).length} / ${story_maps.length}`],
       ['Army left standing', FE.fmt(armyCount()) + ' units' + (big ? ` · ${big}` : '')],
       ['Echoes', FE.fmt(FE.state.stardust)]
     ];
@@ -153,7 +157,7 @@ background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140
     const card = FE.h('div', 'end-card'); d.appendChild(card);
     card.appendChild(FE.h('div', 'end-kicker', 'the world is saved'));
     const h2 = FE.h('h2', '', 'Victory'); h2.id = 'end-title'; card.appendChild(h2);
-    card.appendChild(FE.h('p', 'end-sub', 'The surface is yours again.'));
+    card.appendChild(FE.h('p', 'end-sub', 'The heart of the world is yours again.'));
     const dl = document.createElement('dl');
     stats.forEach(([k, v]) => { dl.appendChild(FE.h('dt', '', k)); const dd = document.createElement('dd'); dd.textContent = v; dl.appendChild(dd); });
     card.appendChild(dl);
@@ -164,7 +168,7 @@ background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140
     const btn = (label, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (cls) b.className = cls; b.addEventListener('click', fn); btns.appendChild(b); return b; };
     function mainButtons() {
       btns.textContent = '';
-      btn('Keep playing', close, 'main').focus();
+      btn('Continue', () => { close(); notice(); }, 'main').focus();
       btn('Title screen', () => { close(); $('back-btn').click(); });                   // controls.js: saves, then goes home
       btn('New game', () => {                                                           // asks once, in place
         btns.textContent = ''; btns.appendChild(FE.h('span', '', 'Erase this world and start over?'));
@@ -182,20 +186,38 @@ background:radial-gradient(ellipse at 50% 42%,rgba(255,211,107,.16),rgba(120,140
     function keys(e) {
       e.stopPropagation();
       if (!d.classList.contains('card')) { if (!['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) { e.preventDefault(); showCard(); } return; }
-      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Escape') { e.preventDefault(); close(); notice(); }
     }
     addEventListener('keydown', keys, true);
     document.body.appendChild(d);
     const scene = endScene(cv, d);
   }
 
+  // ================================================================ after the story: what follows is unfinished
+  // Shown on leaving the win screen to keep playing, and each time a game that has finished the story is opened again.
+  function notice() {
+    if ($('eg-note')) return;
+    const d = document.createElement('div'); d.id = 'eg-note'; d.setAttribute('role', 'alertdialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'eg-note-t');
+    d.innerHTML = '<div><h3 id="eg-note-t">Beyond The Core</h3><p>The story ends at The Core. Everything after it is <b>unfinished content</b> and is not part of the core game experience.</p><button type="button">Continue</button></div>';
+    const wasModal = FE.modalOpen; FE.modalOpen = true;
+    const shownAt = performance.now();
+    const keys = e => {                                      // nothing behind the notice hears the keys; a key still held from
+      e.stopImmediatePropagation(); e.preventDefault();       // playing (space) does not close it
+      if ((e.key === 'Escape' || e.key === 'Enter') && !e.repeat && performance.now() - shownAt > 700) close();
+    };
+    const close = () => { removeEventListener('keydown', keys, true); d.remove(); FE.modalOpen = wasModal; FE.render(); };
+    addEventListener('keydown', keys, true);
+    d.querySelector('button').addEventListener('click', close);
+    document.body.appendChild(d);
+  }
+
   // keep the flags in step with the battles (a light check twice a second; nothing here is time-critical)
   function sync() {
     const c = C(); if (!c) return;
     c.got = cl('breach'); c.victory = cl('settlement');
-    if (cl(LAST().id) && !c.ended) ending();
+    if (cl(CORE().id) && !c.ended) ending();
   }
   sync(); setInterval(sync, 500);
 
-  FE.endgame = { C, victory: () => cl('settlement'), surface: () => cl('breach'), ended: () => !!C().ended, ending };
+  FE.endgame = { C, victory: () => cl('settlement'), surface: () => cl('breach'), ended: () => !!C().ended, ending, notice };
 });

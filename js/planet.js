@@ -1,7 +1,7 @@
 /* planet.js - the planet, drawn. One renderer for the world page (restore.js) and the mini-map (worldmap.js).
  *
  * The planet starts scorched: basalt split by cracks that glow like embers (also on the night side). As the world is restored
- * (FE.restore.total(): the five restoration tiers, 20% each) life spreads over it in patches, with a soft green front, and the
+ * (FE.restore.total(): restoration tiers 1 and 2) life spreads over it in patches, with a soft green front, and the
  * cracks cool; a new tier sends a pulse of light round it (pulse()). It heals toward the living surface, which comes to life with the elements (FE.restore.levels()): earth gives
  * soil and relief, water seas, fire melts the ice, air an atmosphere and clouds.
  *
@@ -116,7 +116,7 @@ FE.module(function (FE) {
   let liveNew = true;                                                            // the GPU copy of the living surface must be sent again
 
   // ---------------------------------------------------------------- how healed the planet is: the restoration, tier by tier
-  // (0 .. 1: FE.restore.total(), 20% a tier; before restore.js has loaded, the share of battlefields won)
+  // (0 .. 1: FE.restore.total(); before restore.js has loaded, the share of battlefields won)
   const TEX = new Uint8ClampedArray(N * 3), AUX = new Float32Array(N * 2);       // AUX: ember glow, sea shine (the CPU renderer)
   let dirty = true, HEAL = -1, PULSE = 0;
   const healed = () => FE.state.core && FE.state.core.ended ? 1 : FE.restore ?             // (once the game has ended, the world is whole)
@@ -267,7 +267,8 @@ FE.module(function (FE) {
     const last = next >= 0 ? next : ms.length - 1;
     const end = m => m.kind === 'canyon' ? m.b : m.v, beg = m => m.kind === 'canyon' ? m.a : m.v;
     for (let i = 1; i <= last; i++) {
-      const A = P[ms[i - 1].id], B = P[ms[i].id];
+      let A = P[ms[i - 1].id]; const B = P[ms[i].id];
+      if (A && A.core && i > 1) A = P[ms[i - 2].id];                  // The Core has no place on the surface: the road goes past it
       if (!A || !B || A.core || B.core) continue;
       const a = end(A), b = beg(B), n = Math.max(3, Math.ceil(ang(a, b) * 40)), pts = [];
       for (let k = 0; k <= n; k++) pts.push(slerp(a, b, k / n));
@@ -280,7 +281,7 @@ FE.module(function (FE) {
     for (let i = 0; i < ms.length; i++) {
       const m = P[ms[i].id]; if (!m || m.core) continue;
       const on = cl(i), isNext = i === next, lit = i === hl;
-      if (!on && !isNext && !lit) continue;                                       // what lies beyond the next battle is not known yet
+      if (!on && !isNext && !lit && !(FE.restore && FE.restore.known(ms[i]))) continue;   // beyond the next battle, only keystones are marked
       const col = isNext ? '#ffd36b' : on ? '#e9eefc' : '#aab4d8';
       if (m.kind === 'canyon') {                                                  // the pass: a dark cut with a bright rim; strong when pointed at
         const pts = canyonPts(m), strong = lit || isNext;
@@ -316,7 +317,7 @@ FE.module(function (FE) {
     const ms = FE.MAPS, next = ms.findIndex(m => !FE.state.cleared[m.id]);
     let best = -1, bd = 14;
     ms.forEach((mp, i) => {
-      const m = P[mp.id]; if (!m || m.core || !(FE.state.cleared[mp.id] || i === next)) return;
+      const m = P[mp.id]; if (!m || m.core || !(FE.state.cleared[mp.id] || i === next || (FE.restore && FE.restore.known(mp)))) return;
       const pts = m.kind === 'canyon' ? canyonPts(m) : [m.v];
       for (const v of pts) { const p = project(v); if (p.z <= 0) continue; const d = Math.hypot(x + p.x * R - px, y + p.y * R - py); if (d <= bd) { bd = d; best = i; } }
     });

@@ -114,9 +114,8 @@ FE.module(function (FE) {
     IDS.forEach(id => {
       const info = cur => {
         const e = F().els[id], on = F().cur === id;
-        return `<b>${id} ${kbd(key(id))}</b>${FOR.vname(id, e.tier)}, tier ${e.tier} of ${FOR.MAX_T}<br>${fmt(e.count)} held · +${fmt(FOR.rate(id))}/s`
+        return `<b>${id} ${kbd(key(id))}</b>${FOR.vname(id, e.tier)}, tier ${e.tier} of ${FOR.maxT()}<br>${FE.fmtInt(e.count)} held · +${fmt(FOR.rate(id))}/s`
           + (on ? `<br>${FOR.tendName(FOR.tendTier(FOR.tendOf(id)))} ×${FOR.tendOf(id)}: ×${FOR.momMult(id).toFixed(1)} (click or hold the vessel to build the next one)` : '') + `<br>production ×${FOR.mult(id).toFixed(1)}`
-          + `<br><span class="t-dim">${FOR.TRAITS[id].text}</span>`
           + (cur && !on ? `<br><span class="t-dim">Click, or press ${kbd(key(id))}, to go to this element.</span>` : '');
       };
       FE.tip($('ftab-' + id), () => info(true), 'right');
@@ -125,17 +124,17 @@ FE.module(function (FE) {
     FE.tip($('fz-grow'), () => {
       const el = F().cur, e = F().els[el], c = FOR.tierCost(e.tier);
       if (c == null) return '';
-      return `<b>${FOR.verb(el)}</b>Spend ${fmt(c)} ${ink(el)}: the ${FOR.vname(el, e.tier)} becomes a ${FOR.vname(el, e.tier + 1)}.<br>Each size multiplies all ${el} production by ${FE.STAR_MULT}.`
-        + (e.tier + 1 >= FOR.EXT_MIN ? `<br>You can then ${FOR.extWord()} it for crystals.` : `<br><span class="t-dim">From tier ${FOR.EXT_MIN} you can ${FOR.extWord()} it for crystals.</span>`);
+      return `<b>${FOR.verb(el)}</b>Spend ${FE.fmtInt(c)} ${ink(el)}: the ${FOR.vname(el, e.tier)} becomes a ${FOR.vname(el, e.tier + 1)}.<br>Each size multiplies all ${el} production by ${FE.STAR_MULT}.`
+        + (e.tier + 1 >= FOR.EXT_MIN ? `<br>You can then ${FOR.extWord()} it for ${FOR.coresOf(e.tier + 1) ? 'golem cores' : 'crystals'}.` : `<br><span class="t-dim">From tier ${FOR.EXT_MIN} you can ${FOR.extWord()} it for crystals.</span>`);
     });
     FE.tip($('fz-ext'), () => {
-      const el = F().cur, e = F().els[el], n = FOR.yieldOf(e.tier);
+      if (FE.collapsing) return '';                              // not over the animation
+      const el = F().cur, e = F().els[el], top = FOR.maxT();
       const w = FOR.extWord();
-      return `<b>${w[0].toUpperCase() + w.slice(1)}</b>You get ${plural(n, el + ' crystal')}.<br><span class="t-bad">You lose this vessel, the ${el} you hold and all ${el} builds.</span><br>`
-        + (e.tier < FOR.MAX_T ? `A tier ${FOR.MAX_T} vessel gives ${FOR.yieldOf(FOR.MAX_T)} crystals.<br>` : '')
-        + '<span class="t-dim">Crystals make units on layer 2. Click two times to confirm.</span>';
+      return `<b>${w[0].toUpperCase() + w.slice(1)}</b>You get ${FOR.gainText(e.tier, el)}.<br><span class="t-bad">You lose this vessel, the ${el} you hold and all ${el} builds.</span><br>`
+        + (e.tier < top ? `A tier ${top} vessel gives ${FOR.gainText(top, el)}.<br>` : '')
+        + `<span class="t-dim">${FOR.coresOf(e.tier) ? 'Golem cores hold golems' : 'Crystals make units'} on layer 2. Click two times to confirm.</span>`;
     });
-    FE.tip($('fp-qb'), '<b>Quests</b>Tasks with a time limit. Finish one for a reward. Fail it and you pay the price that the quest shows.', 'bottom');
     FE.tip($('fp-chips'), (el, t) => {
       const c = t.closest && t.closest('.chip'); if (!c) return '';
       const x = c.textContent;
@@ -154,23 +153,23 @@ FE.module(function (FE) {
   IDS.forEach(id => {
     FE.tipFor('cr-' + id, () => {
       const u = FE.UNITS.find(x => x.id === id);
-      return `<b>${id} crystals</b>You get them when you extinguish a ${id} vessel of tier 2 or more on layer 1.<br>One crystal makes ${FE.NUM_WORD(u.per)} ${u.per === 1 ? u.name : u.name.replace(/^Speck\b/, 'Specks')}.`;
+      return `<b>${id} crystals</b>You get them when you extinguish a ${id} vessel of tier 2 or more on layer 1.<br>${FE.speckCost() > 1 ? `${FE.speckCost()} crystals make` : 'One crystal makes'} ${FE.NUM_WORD(u.per)} ${u.per === 1 ? u.name : u.name.replace(/^Speck\b/, 'Specks')}.`;
     }, 'right');
     FE.tipFor('ub-' + id, () => {
       const u = FE.UNITS.find(x => x.id === id), st = FE.unitStats(id);
-      return `<b>${u.name}</b>Costs 1 ${id} crystal. You get ${u.per}. Hold shift for 10 at once, ctrl for 100.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS === 1 ? 'once' : FE.UNIT_APS + ' times'} a second` + (FE.state.crystals[id] < 1 ? `<br><span class="t-bad">You have no ${id} crystals.</span>` : '');
+      return `<b>${u.name}</b>Costs ${FE.speckCost()} ${id} crystal${FE.speckCost() > 1 ? 's' : ''}. You get ${u.per}. Hold shift for 10 at once, ctrl for 100.<br>health ${st.hp} · attack ${st.atk}, ${FE.UNIT_APS === 1 ? 'once' : FE.UNIT_APS + ' times'} a second` + (FE.state.crystals[id] < FE.speckCost() ? `<br><span class="t-bad">Not enough ${id} crystals.</span>` : '');
     }, 'left');
   });
   FE.GOLEMS.forEach(g => {
     FE.tipFor('gb-' + g.id, () => {
       const st = FE.golemStats(g.id);
-      return `<b>${g.name}</b>Costs a golem core. Recycle it at any time to get the core back.<br>health ${st.hp} · ${g.heal ? `heals ${g.heal} to every unit near it` : `attack ${g.atk}`}${g.shield ? ` · dome ${g.shield}` : ''}, every ${g.every} s<br>If it falls: +${FE.GOLEM.dust} echoes, back in ${FE.minutes(g.respawn ?? FE.GOLEM.respawn)}.` + (FE.freeCores() ? '' : '<br><span class="t-bad">Every golem core is in use.</span>');
+      return `<b>${g.name}</b>Costs a golem core. Recycle it at any time to get the core back.<br>health ${st.hp} · ${g.heal ? `heals ${g.heal} to every unit near it` : `attack ${g.atk}`}${g.shield ? ` · dome ${g.shield}` : ''}, every ${g.every} s<br>If it falls: +${FE.echoesFor('golem')} echoes, back in ${FE.minutes(FE.respawnOf('golem', g))}.` + (FE.freeCores() ? '' : '<br><span class="t-bad">Every golem core is in use.</span>');
     }, 'left');
     FE.tipFor('gr-' + g.id, `<b>Recycle</b>The ${g.name} goes back into its core, and the core is free again. A golem that is on its way back keeps its timer.`, 'left');
   });
   FE.PRIMS.forEach(p => FE.tipFor('awk-' + p.id, () => FE.state.prim.el === p.id
     ? `<b>Release</b>${p.name} leaves your army. You can awaken it again at any time.`
-    : `<b>${p.name}</b>health ${FE.fmt(p.hp)} · attack ${FE.fmt(p.atk)}, ${p.move}.<br>You only ever have one primordial${FE.state.prim.el ? ': this one takes the place of the one you have' : ''}.<br>If it falls: +${FE.fmt(FE.PRIM.dust)} echoes, back in ${FE.minutes(FE.PRIM.respawn)}.`, 'left'));
+    : `<b>${p.name}</b>health ${FE.fmt(p.hp)} · attack ${FE.fmt(p.atk)}, ${p.move}.<br>You only ever have one primordial${FE.state.prim.el ? ': this one takes the place of the one you have' : ''}.<br>If it falls: +${FE.fmt(FE.echoesFor('prim'))} echoes, back in ${FE.minutes(FE.PRIM.respawn)}.`, 'left'));
   FE.tipFor('core-count', '<b>Golem cores</b>Each golem lives in a core. The Golem gives the first one; Golem Slot, in the Echoes tree, gives a second.', 'bottom');
   FE.tipFor('tt-1', '<b>Tier 1</b>Specks: made from crystals. They are lost for good when they fall.', 'bottom');
   FE.tipFor('tt-2', '<b>Tier 2: golems</b>Made with golem cores. A golem that falls comes back.', 'bottom');

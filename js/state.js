@@ -14,15 +14,15 @@ FE.module(function (FE) {
       stardust: 0,          // (shown to the player as Echoes) spent on the skill tree; units grant it when they die in combat
       cleared: {},          // maps beaten
       mapProg: {},          // what you have already destroyed on a map you have not cleared yet (see combat.js)
-      target: null,         // the map Venture Forth sends you to. null = the first map not cleared yet (the arrows under Venture Forth set it: testing only)
+      target: null,         // the map Venture Forth sends you to: the last one entered, or the one after it once beaten. null = the first map not cleared
       expedition: null,     // units currently out in combat ({air: n, ...}); a reload while this is set counts as a retreat
       expStarted: false,    // false while the battle is waiting for a click: closing the page then hands the units back instead
       skills: {},           // skill tree nodes bought (permanent)
+      invested: 0,          // echoes spent on the skill tree in all (shown on its core)
       cores: [],            // golem cores: {el: null (free) or the golem in it, readyAt: ms (a fallen golem is back then)}. See FE.GOLEM.
       coreGiven: false,     // The Golem's core was given (its first clear)
       prim: { el: null, readyAt: 0 },   // the one primordial: the type awakened (null = none) and when it is back after it falls
       introSeen: {},        // maps whose travel intro was seen: its text then appears at once (combat.js)
-      testing: false,       // the TESTING ONLY button in the settings menu was pressed: the map arrows under Venture Forth are shown
       played: 0,            // seconds played with the tab visible
       savedAt: 0
     };
@@ -39,19 +39,29 @@ FE.module(function (FE) {
   const primUp = () => { const p = FE.primType(); return p && FE.coreReady(S().prim) ? p : null; };   // a fallen primordial gives no aura until it is back
   FE.hpAura = () => { const p = primUp(); return p && p.hpAura || 1; };
   FE.speedAura = () => { const p = primUp(); return p && p.speedAura || 1; };
-  // a tier 1 unit's health and damage (as the army tab shows them, and as they fight)
+  // a tier 1 unit's health and damage (as the army tab shows them, and as they fight). War Banners and Resonance Totems
+  // (FE.speckFlat, buildings.js) add to the base; the Echoes tree then doubles. Specks only.
   FE.unitStats = id => {
-    const u = FE.UNITS.find(x => x.id === id);
-    return { hp: u.hp * FE.hpAura(), atk: u.atk };
+    const u = FE.UNITS.find(x => x.id === id), add = FE.speckFlat ? FE.speckFlat() : { hp: 0, atk: 0 };
+    return { hp: (u.hp + add.hp) * (FE.has('x2hp') ? 2 : 1) * FE.hpAura(), atk: (u.atk + add.atk) * (FE.has('x2atk') ? 2 : 1) };
   };
-  // every buff that other files put on tier 1 stats (war banners, synergies, the core weapon: they wrap FE.unitStats) also
-  // reaches golems and the primordial: the same multiplier as a speck of their element gets
-  const buff = id => { if (FE.unitMult) return FE.unitMult(id); const u = FE.UNITS.find(x => x.id === id), st = FE.unitStats(id); return { hp: st.hp / (u.hp * FE.hpAura()), atk: st.atk / u.atk }; };   // buildings.js gives the exact multipliers
-  FE.golemStats = id => {
-    const g = FE.GOLEMS.find(x => x.id === id), b = buff(id);
-    return { hp: Math.round(g.hp * FE.hpAura() * b.hp), atk: Math.round(g.atk * b.atk), shield: g.shield || 0, heal: g.heal || 0 };
+  FE.golemStats = id => { const g = FE.GOLEMS.find(x => x.id === id); return { hp: Math.round(g.hp * FE.hpAura()), atk: g.atk, shield: g.shield || 0, heal: g.heal || 0 }; };
+  FE.primStats = id => { const p = FE.PRIMS.find(x => x.id === id); return { hp: p.hp, atk: p.atk }; };
+
+  // ---- what the Echoes tree changes ----
+  // crystals one speck purchase costs
+  FE.speckCost = () => 1 + (FE.has('x2atk') ? 1 : 0) + (FE.has('x2hp') ? 1 : 0);
+  // echoes a unit leaves: kind 'speck' (id = its element; Conduit Pylons add to it), 'golem' or 'prim'
+  FE.echoesFor = (kind, id) => {
+    const base = kind === 'speck' ? FE.UNITS.find(x => x.id === id).dust + (FE.speckEcho ? FE.speckEcho() : 0) : (kind === 'golem' ? FE.GOLEM : FE.PRIM).dust;
+    return base * (FE.has('x2echo') ? 2 : 1);
   };
-  FE.primStats = id => { const p = FE.PRIMS.find(x => x.id === id), b = buff(id); return { hp: Math.round(p.hp * b.hp), atk: Math.round(p.atk * b.atk) }; };
+  // seconds a fallen golem or primordial takes to come back
+  FE.respawnOf = (kind, def) => (def.respawn ?? (kind === 'golem' ? FE.GOLEM : FE.PRIM).respawn) * (kind === 'golem' && FE.has('halfgolem') ? .5 : 1);
+  // element production from the tree: the five 2x skills, and +1x for each full hour played
+  FE.hoursPlayed = () => Math.floor((S().played || 0) / 3600);
+  FE.skillProd = () => Math.pow(2, ['prod', 'prod2', 'prod3', 'prod4', 'prod5'].filter(FE.has).length) * (FE.has('hours') ? 1 + FE.hoursPlayed() : 1);
+
   // ---- golems and the primordial ----
   FE.golemOpen = id => FE.has('g-' + id);                         // its skill is bought
   FE.primOpen = id => FE.has('p-' + id);
@@ -66,10 +76,12 @@ FE.module(function (FE) {
     return out;
   };
   FE.addCore = () => { S().cores.push({ el: null, readyAt: 0 }); };
-  // the map Venture Forth sends you to: the one the testing arrows picked, otherwise the first map not cleared (or the last, once all are)
+  // the map Venture Forth sends you to: s.target (the last map entered or picked), otherwise the first map not cleared (or the last, once all are)
   FE.firstOpenMap = () => { const i = FE.MAPS.findIndex(m => !S().cleared[m.id]); return i < 0 ? FE.MAPS.length - 1 : i; };
-  // testing tools (the map arrows under Venture Forth) are on after TESTING ONLY is pressed, or with game.html?dev
-  FE.testingOn = () => FE.DEV || !!S().testing;
+  // developer tools are on with game.html?dev only
+  FE.testingOn = () => FE.DEV;
+  // the map selector (the arrows under Venture Forth): on once The Core is won (and in developer mode)
+  FE.selectorOn = () => FE.testingOn() || !!S().cleared.thecore;
   FE.targetIdx = () => { const t = S().target; return Number.isInteger(t) && t >= 0 && t < FE.MAPS.length ? t : FE.firstOpenMap(); };
 
   // ---- build id: a hash of every file's source (see config.js), so a save only loads into the build that wrote it ----

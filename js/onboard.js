@@ -9,7 +9,7 @@
  *   at     what the hint points at, and side: where the hint goes
  *   text   the hint
  *   done   optional: true once the player has done what the hint says (the hint then closes by itself)
- * Steps a saved game is already past are opened at once with no hint. TESTING ONLY and game.html?dev open everything.
+ * Steps a saved game is already past are opened at once with no hint. game.html?dev opens everything.
  * The hints can be turned off in the settings menu; the parts still arrive one at a time. What has been seen is saved with the
  * game (state.ob). Load after forestplay.js, hover.js and worldmap.js. */
 FE.module(function (FE) {
@@ -23,6 +23,8 @@ FE.module(function (FE) {
   const O = () => FE.state.ob || (FE.state.ob = { seen: {} });
   const F = () => FOR.state(), fe = () => F().els[F().cur];
   const any = f => IDS.some(f);
+  // has the player bought a build (digger, quarry, harmony...)? F().buys also counts every Tending the ring makes, so it cannot tell
+  const bought = () => FOR.BUILDS.some(b => IDS.some(k => FOR.lvE(b, k) > 0));
   const shown = id => { const e = $(id); return !!e && !e.hidden; };
   const list = (a, w) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ` ${w || 'and'} ` + a[a.length - 1];
   const cap = t => t[0].toUpperCase() + t.slice(1);
@@ -33,41 +35,39 @@ FE.module(function (FE) {
       done: () => FOR.momentum() > .3 || F().buys > 0 },
     { id: 'store', view: 0, when: () => fe().count >= 8 || F().buys > 0, els: ['fz-store'], at: 'fz-store', side: 'right',
       text: () => `Your stores. This is how much ${F().cur} you hold.` },
-    { id: 'builds', view: 0, when: () => fe().count >= FOR.UPS.gath.base || F().buys > 0, els: ['fz-ups'], at: 'fz-ups', side: 'left',
+    { id: 'builds', view: 0, when: () => fe().count >= FOR.UPS.gath.base || bought(), els: ['fz-ups'], at: 'fz-ups', side: 'left',
       text: () => `Builds. Spend ${F().cur} here to gather faster. Put the pointer on a build to see what it does.`,
-      done: () => F().buys > 0 },
+      done: () => bought() },
     { id: 'bar', view: 0, when: () => F().buys > 0 || any(k => F().els[k].tier > 0), els: ['fz-cond'], at: 'fz-cond', side: 'bottom',
       text: () => `This bar fills as you gather. When it is full, ${FOR.verb(F().cur).toLowerCase()}: a bigger vessel makes everything faster.`,
       done: () => any(k => F().els[k].tier > 0) },
     { id: 'tabs', view: 0, when: () => IDS.some(k => k !== FOR.home() && FE.elementOpen(k)), els: ['fz-tabs'], at: 'fz-tabs', side: 'right',
-      text: () => `${cap(list(IDS.filter(k => k !== FOR.home() && FE.elementOpen(k))))} ${IDS.filter(k => k !== FOR.home() && FE.elementOpen(k)).length > 1 ? 'are' : 'is'} open, from its nexus on the building map. Each element has its own vessel, stores and builds, and plays a little differently. Click a tab, or press its letter.` },
-    { id: 'map', view: 0, when: () => any(k => F().els[k].tier > 0) || FE.state.layer2, els: ['wm'], at: 'wm', side: 'left',
-      text: () => 'The dead world. Each battlefield is a plate of scorched land that comes back to life when you win it back. The ring shows the five tiers of restoration.' },
+      text: () => `${cap(list(IDS.filter(k => k !== FOR.home() && FE.elementOpen(k))))} ${IDS.filter(k => k !== FOR.home() && FE.elementOpen(k)).length > 1 ? 'are' : 'is'} open, from its nexus on the building map. Each element has its own vessel, stores and builds, and they all work the same way. Click a tab, or press its letter.` },
+    { id: 'map', view: 0, when: () => any(k => F().els[k].count >= 300 || F().els[k].tier > 0) || FE.state.layer2, els: ['wm'], at: 'wm', side: 'left',
+      text: () => 'The dead world, and your progress in restoring it. The ring shows its three tiers. Click the planet, or press the right arrow, to see what to do next.' },
     { id: 'bmap', view: 0, when: () => seen('map') && !!(FE.bld && FE.bld.open()), els: ['bm-go'], at: 'bm-go', side: 'right',
-      text: () => 'A vessel has grown, and the building map is open: to the left of this layer. Your first nexus stands there, making essence. Buildings give more production, stronger units and other elements. Click here, or press the left arrow.' },
-    { id: 'world', view: 0, when: () => seen('bmap'), at: 'wm', side: 'left',
-      text: () => 'Click the planet in the top right corner, or press the right arrow, to see the whole planet: every battlefield, the five tiers of restoration and what to do next.' },
-    { id: 'quests', view: 0, when: () => shown('fp-qb'), els: ['fp-qb'], at: 'fp-qb', side: 'bottom',
-      text: () => 'Quests are open. A quest is a task with a time limit. Finish it for a reward. Fail it and you pay a price.' },
+      text: () => 'A vessel has grown, and the building map is open: to the left of this layer. Your first nexus stands there, making essence. Essence buys more nexuses, which open other elements, and buildings. Click here, or press the left arrow.' },
     { id: 'ext', view: 0, when: () => shown('fz-ext'), els: ['fz-ext'], at: 'fz-ext', side: 'bottom',
-      text: () => `You can now ${FOR.extWord()} the ${FOR.vname(F().cur, fe().tier)}. You lose the vessel and its builds, but you get crystals.${FE.state.layer2 ? '' : ' The first crystal opens layer 2.'}` },
+      text: () => `You can now ${FOR.extWord()} the ${FOR.vname(F().cur, fe().tier)}, with two clicks. You lose the vessel, the ${F().cur} you hold and its builds, but you get crystals.${FE.state.layer2 ? '' : ' The first crystal opens layer 2.'}` },
+    { id: 'stable', view: 0, when: () => fe().tier >= FOR.maxT() && FOR.maxT() < FOR.MAX_T, at: 'fz-cond', side: 'bottom',
+      text: () => `This vessel is stable: it cannot grow past tier ${FOR.maxT()} yet. Winning certain battles gives a Stabilizer, which raises the limit.` },
     { id: 'army', view: 2, when: () => FE.state.layer2, at: 'units', side: 'left',
-      text: () => 'Layer 2: the army. A crystal becomes a unit. Press the button next to a unit to make it.',
+      text: () => 'Layer 2: the army. Crystals become units. Press the button next to a unit to make it.',
       done: () => any(k => FE.state.units[k] > 0) },
     { id: 'venture', view: 2, when: () => any(k => FE.state.units[k] > 0) || Object.keys(FE.state.cleared).length > 0, els: ['venture'], at: 'btn-venture', side: 'left',
-      text: () => 'Venture Forth sends all your units into battle. A unit that dies is lost, but it leaves an echo.' },
+      text: () => 'Venture Forth sends all your units into battle. A speck that dies is lost, but it leaves an echo.' },
     { id: 'bshop', view: 4, when: () => true, at: 'bm-side', side: 'left',
-      text: () => 'Essence buys buildings here. Under each frame are its price and its element. Rest the pointer on a frame to see what it does, and click it to buy. It goes to the inventory at the bottom: drag it onto the map.',
+      text: () => 'Essence buys buildings here. The Attunement Stone and the nexuses are for sale from the start; the others are unlocked in the Echoes tree. Click a frame to buy it, then drag it from the inventory onto the map.',
       done: () => FE.state.bld.list.length > 1 },
     { id: 'binv', view: 4, when: () => FE.state.bld.list.some(b => !b.on), at: 'bm-inv', side: 'top',
-      text: () => 'Drag a building from here onto the map. Drag the empty ground to look around, and use the wheel to zoom. Click a placed building to use it or take it back.',
+      text: () => 'Drag a building from here onto the map: it only works there. Drag the empty ground to look around, and use the wheel to zoom. Click a placed building to read it or take it back.',
       done: () => FE.state.bld.list.filter(b => b.on).length > 1 },
     { id: 'bsyn', view: 4, when: () => FE.state.bld.list.filter(b => b.on).length > 2, at: 'bm-side', side: 'left',
-      text: () => 'Buildings work together only when they touch: they must share an edge. Each building has its own ability (rest the pointer on its frame to read it). The abilities you have are at the bottom of this panel.' },
+      text: () => 'Some buildings gain from touching others, sharing an edge: nexuses help each other, an Attunement Stone helps its neighbours, and a Spring needs neighbours. Rest the pointer on a frame to read it.' },
     { id: 'tier2', view: 2, when: () => FE.layerOpen && FE.layerOpen(2), at: 'tt-2', side: 'left',
-      text: () => 'Golems are open. Buy a golem type in the Echoes tree, then forge it here with your golem core. A golem that falls comes back after 5 minutes.' },
+      text: () => 'Golems are open. Buy a golem type in the Echoes tree (echoes and 5 crystals), then forge it here with your golem core. A golem that falls comes back after a while.' },
     { id: 'tier3', view: 2, when: () => FE.layerOpen && FE.layerOpen(3), at: 'tt-3', side: 'left',
-      text: () => 'Primordials are open. Each type is a skill in the Echoes tree. You only ever have one: awaken it here.' },
+      text: () => 'Primordials are open. Each type is a skill in the Echoes tree, above Golem Slot. You only ever have one: awaken it here.' },
     { id: 'combat', view: 3, when: () => !!(FE.combat && FE.combat.active), at: 'c-tags', side: 'top',
       text: () => 'Your units fight on their own. You can pause the battle, change its speed, or retreat.' },
     { id: 'echoes', view: 2, when: () => FE.state.stardust > 0 || Object.keys(FE.state.skills).length > 0, els: ['l2t-stardust', 'echo-total'], at: 'echo-total', side: 'bottom',
@@ -77,7 +77,7 @@ FE.module(function (FE) {
       done: () => FE.view === 0 }
   ];
   const seen = id => !!O().seen[id];
-  const allOpen = () => !!(FE.testingOn && FE.testingOn());       // the team's testing tools skip the slow start
+  const allOpen = () => !!(FE.testingOn && FE.testingOn());       // developer mode skips the slow start
   const node = id => $(id) || document.querySelector('.' + id);     // (.venture has no id)
 
   // ---- the hint: a small box next to the new part ----

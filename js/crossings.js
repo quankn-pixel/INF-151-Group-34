@@ -1,12 +1,15 @@
 /* crossings.js - the four crossings between Outpost and The Golem: Dead Winds, Desolate Seas, Shattered Mountains and Extinct
- * Caldera. They have no enemies. The army comes in from an edge of the map, follows a winding path through the land and
- * gathers at its end (combat.js, map.cross); the first time a crossing is made, 20 crystals' worth of that map's element joins
+ * Caldera. They have no enemies. The army comes in from an edge of the map, wanders from checkpoint to checkpoint across the
+ * land and gathers at the last one (combat.js, map.cross); the first time a crossing is made, 20 crystals' worth of that map's element joins
  * the army there (60 Specks of Air, or 20 of water, earth or fire) and comes home with it.
  *
  * Everything here is drawn from the team's mock-ups (the "noncombat map mockups" design canvas): shapes, paths and art are
  * written in the mock-up's pixels (a 1390 x 744 field) and scaled to map units (86.4 wide) when drawn. Each map has
  *   shape   the map's outline (an SVG path): the land outside it is empty
- *   path    the way the army walks (an SVG path: M, L, C and A), from the edge to the end point
+ *   from    where the army comes in;  way  its checkpoints in order, [x, y, looseness] (default 55): a unit heads for a spot
+ *           of its own within that distance of the checkpoint, then goes on to the next. No pathfinding: keep the straight line
+ *           between two checkpoints on open ground.
+ *   path    the faint trail drawn on the land (an SVG path). It is scenery: the units follow `way`, not this line
  *   el      the element of the reward;  art(c, T, w)  its picture (w = one screen pixel, in mock-up pixels)
  *   restored  the same map, alive again (the restored crossings after The Last Bastion use it: see FE.CROSS_RESTORED)
  * Load after config.js and before combat.js. */
@@ -16,46 +19,6 @@ FE.module(function (FE) {
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const cache = {};
   const P = d => cache[d] || (cache[d] = new Path2D(d));
-
-  // ---------------------------------------------------------------- the path: an SVG path, sampled into points (map units)
-  function sample(d) {
-    const tok = d.match(/[MLCA]|-?\d*\.?\d+/g), pts = [];
-    let i = 0, cx = 0, cy = 0, cmd = 'M';
-    const num = () => parseFloat(tok[i++]);
-    const push = (x, y) => pts.push([x * K, y * K]);
-    while (i < tok.length) {
-      if (/[MLCA]/.test(tok[i])) cmd = tok[i++];
-      if (cmd === 'M' || cmd === 'L') { cx = num(); cy = num(); push(cx, cy); }
-      else if (cmd === 'C') {
-        const x1 = num(), y1 = num(), x2 = num(), y2 = num(), x = num(), y = num();
-        for (let k = 1; k <= 24; k++) { const t = k / 24, u = 1 - t; push(u * u * u * cx + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x, u * u * u * cy + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y); }
-        cx = x; cy = y;
-      } else if (cmd === 'A') {                                   // an elliptical arc (no rotation), from SVG endpoint form to its centre
-        let rx = num(), ry = num(); num(); const fa = num(), fs = num(), x = num(), y = num();
-        const dx = (cx - x) / 2, dy = (cy - y) / 2, l = dx * dx / (rx * rx) + dy * dy / (ry * ry);
-        if (l > 1) { rx *= Math.sqrt(l); ry *= Math.sqrt(l); }
-        const sg = fa === fs ? -1 : 1, num2 = rx * rx * ry * ry - rx * rx * dy * dy - ry * ry * dx * dx, co = sg * Math.sqrt(Math.max(0, num2 / (rx * rx * dy * dy + ry * ry * dx * dx)));
-        const ccx = co * rx * dy / ry + (cx + x) / 2, ccy = -co * ry * dx / rx + (cy + y) / 2;
-        const a0 = Math.atan2((cy - ccy) / ry, (cx - ccx) / rx); let da = Math.atan2((y - ccy) / ry, (x - ccx) / rx) - a0;
-        if (fs && da < 0) da += TAU; else if (!fs && da > 0) da -= TAU;
-        const n = Math.max(8, Math.ceil(Math.abs(da) * 12));
-        for (let k = 1; k <= n; k++) { const a = a0 + da * k / n; push(ccx + Math.cos(a) * rx, ccy + Math.sin(a) * ry); }
-        cx = x; cy = y;
-      } else i++;
-    }
-    // arc length along the points, so a unit can stand at "distance s along the path"
-    const len = [0];
-    for (let k = 1; k < pts.length; k++) len.push(len[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
-    return { pts, len, L: len[len.length - 1] };
-  }
-  // the point at distance s along a sampled path, and the direction there
-  function at(p, s) {
-    s = clamp(s, 0, p.L);
-    let lo = 0, hi = p.len.length - 1;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (p.len[m] < s) lo = m; else hi = m; }
-    const a = p.pts[lo], b = p.pts[hi], seg = p.len[hi] - p.len[lo] || 1, t = (s - p.len[lo]) / seg, dx = (b[0] - a[0]) / seg, dy = (b[1] - a[1]) / seg;
-    return { x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, dx, dy };
-  }
 
   // ---------------------------------------------------------------- drawing helpers (mock-up pixels)
   let c, w = 1, alive = 0;                                         // alive: 0 the dead land, 1 the restored land
@@ -82,6 +45,8 @@ FE.module(function (FE) {
   const MAPS = {
     // 6 · Dead Winds: a box the wind has pushed east. In from the bottom edge, four long switchbacks up to the still eye.
     deadwinds: {
+      from: [300, 744],
+      way: [[330, 690], [620, 660], [915, 615], [720, 525], [455, 450], [690, 370], [985, 300], [1055, 195], [1110, 150]],
       el: 'air', shape: 'M130 0 L1390 0 L1260 744 L0 744 Z',
       path: 'M300 744 C300 650 860 700 960 610 C1060 520 470 540 420 440 C370 340 980 380 1040 280 C1090 200 1040 150 1110 150',
       tint: ['rgba(143,211,238,A)', 200], end: 'THE STILL EYE', endAt: [1166, 296], enter: [318, 724],
@@ -106,6 +71,8 @@ FE.module(function (FE) {
     },
     // 7 · Desolate Seas: bounded by the old shorelines. In from the right edge, weaving west to the last tide pool.
     desolateseas: {
+      from: [1390, 380],
+      way: [[1290, 345], [1100, 215], [960, 385], [820, 555], [680, 385], [540, 215], [415, 390], [300, 530], [230, 380]],
       el: 'water', shape: 'M0 90 C200 40 420 120 700 70 S1180 40 1390 100 L1390 650 C1200 700 900 640 650 690 S200 660 0 700 Z',
       path: 'M1390 380 C1250 380 1240 210 1100 210 C950 210 980 560 820 560 C660 560 700 200 540 210 C380 220 430 540 300 540 C200 540 180 390 230 380',
       tint: ['rgba(63,160,255,A)', 90], end: 'THE LAST TIDE POOL', endAt: [160, 518], enter: [1340, 344],
@@ -129,6 +96,9 @@ FE.module(function (FE) {
     },
     // 8 · Shattered Mountains: a broken, stepped map. In from the top edge, down the gorge, over the chasm on floating slabs.
     shatteredmountains: {
+      from: [260, 0],
+      way: [[240, 90], [155, 265], [295, 380], [450, 436], [560, 436, 14], [730, 430, 14], [850, 325], [975, 302], [1190, 365], [1195, 485], [1090, 610]],
+      bridge: [596, 690, 412, 460],                   // over the chasm (x from, x to) the ground is only this wide (y from, y to)
       el: 'earth', shape: 'M0 0 L520 0 L560 180 L1390 180 L1390 744 L860 744 L820 564 L0 564 Z',
       path: 'M260 0 C260 120 120 160 160 280 C200 400 420 380 440 440 L700 430 C820 425 820 300 960 300 C1120 300 1260 360 1210 470 C1170 560 1060 560 1090 610',
       tint: ['rgba(224,167,79,A)', 160], end: 'THE SPLIT GEODE', endAt: [1232, 606], enter: [276, 26],
@@ -159,6 +129,8 @@ FE.module(function (FE) {
     },
     // 9 · Extinct Caldera: an oval crater. Over the rim at the top, spiralling down the terraces to the last ember.
     extinctcaldera: {
+      from: [695, 0],
+      way: [[695, 40], [1015, 78], [1245, 200], [1330, 370], [1245, 545], [1015, 668], [695, 708], [415, 670], [212, 560], [138, 415], [212, 268], [415, 160], [695, 122], [565, 230], [565, 345], [695, 420]],
       el: 'fire', shape: 'M0 372 A695 372 0 0 1 1390 372 A695 372 0 0 1 0 372 Z',
       path: 'M695 0 L695 30 A640 340 0 0 1 695 710 A560 295 0 0 1 695 120 C520 160 520 400 695 420',     // (a lap and a half; the mock-up's 2.5 laps took over a minute)
       tint: ['rgba(255,110,50,A)', 0], end: 'THE LAST EMBER', endAt: [640, 540], enter: [712, 24],
@@ -187,8 +159,9 @@ FE.module(function (FE) {
   // ---------------------------------------------------------------- what combat.js uses
   FE.CROSS = {};
   for (const id in MAPS) {
-    const m = MAPS[id], p = sample(m.path);
-    FE.CROSS[id] = { el: m.el, path: p, at: s => at(p, s), end: p.pts[p.pts.length - 1], width: PW * K, height: PH * K };
+    const m = MAPS[id], way = m.way.map(([x, y, r]) => ({ x: x * K, y: y * K, r: (r || 55) * K }));
+    FE.CROSS[id] = { el: m.el, from: [m.from[0] * K, m.from[1] * K], way, end: [way[way.length - 1].x, way[way.length - 1].y],
+                     bridge: m.bridge ? m.bridge.map(v => v * K) : null, width: PW * K, height: PH * K };
   }
   // draw a crossing's land (before the units): the shape, its art, the path, and the names on it. restored: the living version.
   FE.drawCross = function (ctx, id, T, px, restored) {

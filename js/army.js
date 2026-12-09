@@ -56,20 +56,21 @@ FE.module(function (FE) {
   // how many crystals one click spends: 1, or 10 while shift is held, or 100 while ctrl is held (ctrl wins if both are down)
   let held = { shift: false, ctrl: false };
   const buyQty = m => (m || held).ctrl ? 100 : (m || held).shift ? 10 : 1;
-  const buyLabel = id => { const q = buyQty(); return `${q} ${id} crystal${q === 1 ? '' : 's'}`; };
+  const buyLabel = id => { const q = buyQty() * FE.speckCost(); return `${q} ${id} crystal${q === 1 ? '' : 's'}`; };
   function refreshBuy() {                                  // the button text and whether it can be pressed follow the keys
     const q = buyQty();
     FE.UNITS.forEach(({ id }) => {
       const b = $('ub-' + id); if (!b) return;
       text(b, buyLabel(id));
-      const off = FE.state.crystals[id] < q; if (b.disabled !== off) b.disabled = off;
+      const off = FE.state.crystals[id] < q * FE.speckCost(); if (b.disabled !== off) b.disabled = off;
     });
   }
 
   FE.buyUnit = function (id, q) {
     const s = FE.state, u = FE.UNITS.find(x => x.id === id), n = q || 1;
-    if (!u || s.crystals[id] < n) return;
-    s.crystals[id] -= n; s.units[id] += u.per * n;
+    const c = n * FE.speckCost();
+    if (!u || s.crystals[id] < c) return;
+    s.crystals[id] -= c; s.units[id] += u.per * n;
     if (W > 0 && !$('pane-army').hidden) { let c = have(id); for (let i = 0; i < u.per * n && c < CAP; i++, c++) spawn(id, true); }
     FE.render(); FE.save();
   };
@@ -232,14 +233,10 @@ FE.module(function (FE) {
     fire:  { a: '#ff875a', h2: '#ffcbb0', g: '#ff5a2e' }
   };
   const md = s => s.replace(/\*(.+?)\*/g, '<span class="kw">$1</span>');
-  // the echo icon after "echo" in the tier headings: (1 echo [icon] on death)
-  document.querySelectorAll('.tier-label span').forEach(sp => {
-    if (!sp.querySelector('span') && /on death/.test(sp.textContent)) sp.innerHTML = sp.textContent.replace(/(echo(?:es)?)/, '$1 ' + FE.echoIcon);
-  });
   const statHtml = u => {
     const st = FE.unitStats(u.id), kw = (id, t) => u.id === id ? `<span class="kw">${t}</span>` : t;
     let x = '';
-    if (u.per > 1) { const w = FE.NUM_WORD(u.per); x = `<span>${md(`*${w[0].toUpperCase() + w.slice(1)}*`)} <i class="ic"></i> per ${FE.gemHtml(u.id)}</span>`; }
+    if (u.per > 1) { const w = FE.NUM_WORD(u.per); x = `<span>${md(`*${w[0].toUpperCase() + w.slice(1)}*`)} <i class="ic"></i> per ${FE.speckCost() > 1 ? FE.speckCost() + ' ' : ''}${FE.gemHtml(u.id)}</span>`; }
     else if (u.id === 'water') x = `<span>${md(`*heal ${FE.COMBAT.healAmount}*`)}</span>`;
     // a special stat (three per crystal, heal) has its own line under health and attack, so the line never wraps
     return `<span>${kw('earth', `health ${st.hp}`)} · ${kw('fire', `attack ${st.atk}`)}</span>${x ? `<span class="u-sp">${x}</span>` : ''}`;
@@ -323,7 +320,7 @@ FE.module(function (FE) {
         const b = $('gb-' + g.id); text(b, '1 golem core'); const off = !free; if (b.disabled !== off) b.disabled = off;
         const rb = $('gr-' + g.id); if (rb.hidden === !!mine.length) rb.hidden = !mine.length;
       });
-      text($('golem-note'), !n ? 'Beat The Golem for a golem core.' : !open ? 'Each golem type is opened in the Echoes tree, for 100 echoes. A golem costs a golem core; recycle it to get the core back.'
+      text($('golem-note'), !n ? 'Beat The Golem for a golem core.' : !open ? 'Each golem type is opened in the Echoes tree, for 100 echoes and 5 of its crystals. A golem costs a golem core; recycle it to get the core back.'
         : free ? 'A golem costs a golem core. Recycle it at any time to get the core back.' : FE.has('gslot') ? 'Every golem core is in use. Recycle a golem to free its core.' : 'Every golem core is in use. Golem Slot, in the Echoes tree, gives another.');
     }
     if (tier === 3) {
@@ -361,14 +358,12 @@ FE.module(function (FE) {
     const keys = e => { const h = { shift: e.shiftKey, ctrl: e.ctrlKey }; if (h.shift !== held.shift || h.ctrl !== held.ctrl) { held = h; refreshBuy(); } };
     window.addEventListener('keydown', keys); window.addEventListener('keyup', keys);
     window.addEventListener('blur', () => { held = { shift: false, ctrl: false }; refreshBuy(); });
-    $('tgt-prev').addEventListener('click', () => FE.cycleTarget(-1));            // TESTING ONLY
+    $('tgt-prev').addEventListener('click', () => FE.cycleTarget(-1));
     $('tgt-next').addEventListener('click', () => FE.cycleTarget(1));
     requestAnimationFrame(frame);
   };
 
-  // ---- TESTING ONLY: the arrows under Venture Forth choose which map you venture to. Normally you are sent to the next map that
-  // is not cleared yet; this lets you jump to any map to try it out. Delete this, the #tgt block in game.html and renderArmy's
-  // part of it before release. ----
+  // ---- the map selector: the arrows under Venture Forth choose which map you venture to (FE.selectorOn: after The Core) ----
   FE.cycleTarget = function (dir) {
     const s = FE.state, i = FE.targetIdx(), j = Math.max(0, Math.min(FE.MAPS.length - 1, i + dir));
     if (j === i) return;
@@ -385,8 +380,8 @@ FE.module(function (FE) {
     const v = $('btn-venture'), none = FE.UNITS.every(u => !FE.state.units[u.id]) && !FE.readyBig().length;
     if (v.disabled !== none) v.disabled = none;
 
-    // the target map, listed under Venture Forth once TESTING ONLY has been pressed (the arrows are TESTING ONLY, see cycleTarget)
-    const tg = $('tgt'), shown = FE.testingOn();
+    // the target map and its arrows, under Venture Forth (see cycleTarget)
+    const tg = $('tgt'), shown = FE.selectorOn();
     if (tg.hidden === shown) tg.hidden = !shown;
     if (shown) {
       const i = FE.targetIdx();

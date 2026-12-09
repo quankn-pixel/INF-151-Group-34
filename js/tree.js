@@ -1,6 +1,7 @@
 /* tree.js - layer 2, the Echoes tab: the skill tree bought with echoes, in three layers from the bottom up (FE.SKILL_LAYERS):
- *   1  echoes       2x All Production, and Double Crystal Generation to its side
- *   2  golems       one skill per golem type (100 each, from 2x All Production), then Golem Slot (200, a second golem core)
+ *   1  echoes       three paths from the core: left production and crystals, right Attunement and the buildings, down what
+ *                   you keep when you extinguish
+ *   2  golems       one skill per golem type (100 echoes and 5 of its crystal), then Golem Slot (200, a second golem core)
  *   3  primordials  one skill per primordial type (1000 each, after Golem Slot)
  * A layer with `need` is locked (with every layer above it) until that map is cleared. Skills last for good.
  * The tree is a board on a grid of small squares (see config.js FE.SKILLS): drag it to pan, the wheel or the buttons to zoom. */
@@ -10,18 +11,23 @@ FE.module(function (FE) {
   const text = (el, t) => { if (el.textContent !== t) el.textContent = t; };
   const mapName = id => (FE.MAPS.find(m => m.id === id) || {}).name || id;
   // a layer is open when its map, and the map of every layer under it, is cleared
-  // TESTING ONLY: after the TESTING ONLY button is pressed (state.testing), every layer is open
-  FE.layerOpen = n => !!FE.state.testing || FE.SKILL_LAYERS.every(L => L.n > n || !L.need || !!FE.state.cleared[L.need]);
+  FE.layerOpen = n => FE.SKILL_LAYERS.every(L => L.n > n || !L.need || !!FE.state.cleared[L.need]);
   const reqMet = s => (!s.req || s.req === 'core' || FE.has(s.req)) && (!s.reqAny || s.reqAny.some(FE.has));
-  FE.skillAvail = s => !s.soon && !FE.has(s.id) && FE.layerOpen(s.layer || 1) && reqMet(s);
+  const coreOk = s => !s.needCore || FE.state.cores.length > 0;
+  FE.skillAvail = s => !s.core && !FE.has(s.id) && FE.layerOpen(s.layer || 1) && reqMet(s) && coreOk(s);
+  const canPay = s => FE.state.stardust >= s.cost && (!s.gem || FE.state.crystals[s.gem] >= s.gems);
 
   FE.buySkill = function (id) {
     const s = by(id), st = FE.state;
-    if (!s || !FE.skillAvail(s) || st.stardust < s.cost) return;
-    st.stardust -= s.cost; st.skills[id] = true;
+    if (!s || !FE.skillAvail(s) || !canPay(s)) return;
+    st.stardust -= s.cost; st.invested += s.cost; st.skills[id] = true;
+    if (s.gem) st.crystals[s.gem] -= s.gems;
+    if (id === 'tend5' && st.forest) Object.values(st.forest.els).forEach(e => { if (!(e.tend >= 5)) e.tend = 5; });   // at once, too
     if (id === 'gslot') { FE.addCore(); FE.toast('Golem Slot: a second golem core. Forge another golem in the Tier 2 tab.', 4600); }
     else if (s.golem) FE.toast(`The ${s.name} can be forged now, in the Tier 2 tab. It costs a golem core.`, 4200);
     else if (s.prim) FE.toast(`${s.name} can be awakened now, in the Tier 3 tab.`, 4200);
+    else if (id.startsWith('u-')) FE.toast(`${s.name} is unlocked on the building map.`, 4200);
+    else if (id === 'manip') FE.toast('Elemental Manipulation: a new build on layer 1.', 4200);
     FE.render(); FE.save();
   };
 
@@ -31,7 +37,7 @@ FE.module(function (FE) {
   const CELL = FE.TREE_CELL;
   let view = { x: 0, y: 0, z: .7 }, inited = false, world = null, box = null, still = 0;   // the board: where the core is on screen, and the zoom
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const ZMIN = .25, ZMAX = 1.8, PAD = 14, TAGH = 20, BAND_X = -30000;            // PAD: how far from the left of the view a band's labels stay, in screen px
+  const ZMIN = .18, ZMAX = 1.8, PAD = 14, TAGH = 20, BAND_X = -30000;            // PAD: how far from the left of the view a band's labels stay, in screen px
 
   function bounds() {                                              // the board's edges in cells
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -88,12 +94,15 @@ FE.module(function (FE) {
     });
     world.appendChild(svg);
     FE.SKILLS.forEach(s => {
-      const [w, h] = dims(s), b = document.createElement('button');
-      b.type = 'button'; b.className = 'node small' + (s.soon ? ' soon' : ''); b.id = 'node-' + s.id;
-      if (s.golem || s.prim) b.dataset.el = s.golem || s.prim;
+      const [w, h] = dims(s), b = document.createElement(s.core ? 'div' : 'button');
+      if (!s.core) b.type = 'button';
+      b.className = 'node small' + (s.big ? ' big' : ''); b.id = 'node-' + s.id;
+      if (s.golem || s.prim || s.el) b.dataset.el = s.golem || s.prim || s.el;
       b.style.cssText = `left:${(s.gx - w / 2) * CELL}px;top:${(s.gy - h / 2) * CELL}px;width:${w * CELL}px;height:${h * CELL}px`;   // snapped to the grid
-      b.innerHTML = `<span class="n-name">${s.name}</span><span class="n-desc">${s.desc}</span><span class="n-cost"></span>`;
-      b.addEventListener('click', () => { if (!still) FE.buySkill(s.id); });
+      if (!s.core) {
+        b.innerHTML = `<span class="n-name">${s.name}</span><span class="n-desc">${s.desc}</span><span class="n-cost"></span>`;
+        b.addEventListener('click', () => { if (!still) FE.buySkill(s.id); });
+      }
       world.appendChild(b);
     });
     box.appendChild(world);
@@ -138,15 +147,22 @@ FE.module(function (FE) {
     const st = FE.state;
     // a layer that is not open yet hides what its skills are (their shapes and the lines stay); the primordials are hidden altogether until
     // there is a golem core
-    const noCore = !st.cores.length && !st.testing;
+    const noCore = !st.cores.length;
     FE.SKILL_LAYERS.forEach(L => { const d = $('tlay-' + L.n); if (d) { d.classList.toggle('locked', !FE.layerOpen(L.n)); d.classList.toggle('void', L.n === 3 && noCore); } });
+    // the core: echoes invested in the tree, then your crystals
+    const core = $('node-core'), ch = `<span class="core-inv">Echoes invested<b>${FE.fmt(st.invested)} ${FE.echoIcon}</b></span>`
+      + FE.ELEMENTS.map(({ id }) => `<span class="core-cr" data-el="${id}">${id} crystals: ${FE.fmt(st.crystals[id])}${FE.gemHtml(id)}</span>`).join('');
+    if (core._h !== ch) { core._h = ch; core.innerHTML = ch; }
     FE.SKILLS.forEach(s => {
-      const b = $('node-' + s.id), owned = FE.has(s.id), avail = FE.skillAvail(s), can = avail && st.stardust >= s.cost, open = FE.layerOpen(s.layer || 1);
+      if (s.core) return;
+      const b = $('node-' + s.id), owned = FE.has(s.id), avail = FE.skillAvail(s), can = avail && canPay(s), open = FE.layerOpen(s.layer || 1);
       b.classList.toggle('owned', owned); b.classList.toggle('avail', avail); b.classList.toggle('can', can); b.classList.toggle('sealed', !open);
       b.disabled = !can;
-      text(b.querySelector('.n-cost'), owned ? 'owned' : s.soon ? '' : !open ? 'locked' : `${s.cost} ${FE.echoWord(s.cost)}`);
+      if (s.id === 'hours') text(b.querySelector('.n-desc'), `${s.desc} (${owned ? 'now' : 'would be'} +${FE.hoursPlayed()}x)`);
+      const ct = owned ? 'owned' : !open ? 'locked' : !coreOk(s) ? 'needs a golem core' : `${FE.fmt(s.cost)} ${FE.echoWord(s.cost)}${s.gem ? ` + ${s.gems}${FE.gemHtml(s.gem)}` : ''}`;
+      const cn = b.querySelector('.n-cost'); if (cn._h !== ct) { cn._h = ct; cn.innerHTML = ct; }
       parents(s).forEach(pid => {
-        const c = !open ? 'sealed' : owned && on(pid) ? 'on' : on(pid) && !owned && !s.soon ? 'next' : '';
+        const c = !open ? 'sealed' : owned && on(pid) ? 'on' : on(pid) && !owned ? 'next' : '';
         const l = $(`tl-${s.id}-${pid}`); if (l.getAttribute('class') !== c) l.setAttribute('class', c);
       });
     });
