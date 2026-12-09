@@ -164,7 +164,7 @@ FE.module(function (FE) {
   FE.GOLEMS.forEach(g => {
     FE.tipFor('gb-' + g.id, () => {
       const st = FE.golemStats(g.id);
-      return `<b>${g.name}</b>Costs a golem core. Recycle it at any time to get the core back.<br>health ${st.hp} · ${g.heal ? `heals ${g.heal} to every unit near it` : `attack ${g.atk}`}${g.shield ? ` · dome ${g.shield}` : ''}, every ${g.every} s<br>If it falls: +${FE.GOLEM.dust} echoes, back in ${FE.minutes(FE.GOLEM.respawn)}.` + (FE.freeCores() ? '' : '<br><span class="t-bad">Every golem core is in use.</span>');
+      return `<b>${g.name}</b>Costs a golem core. Recycle it at any time to get the core back.<br>health ${st.hp} · ${g.heal ? `heals ${g.heal} to every unit near it` : `attack ${g.atk}`}${g.shield ? ` · dome ${g.shield}` : ''}, every ${g.every} s<br>If it falls: +${FE.GOLEM.dust} echoes, back in ${FE.minutes(g.respawn ?? FE.GOLEM.respawn)}.` + (FE.freeCores() ? '' : '<br><span class="t-bad">Every golem core is in use.</span>');
     }, 'left');
     FE.tipFor('gr-' + g.id, `<b>Recycle</b>The ${g.name} goes back into its core, and the core is free again. A golem that is on its way back keeps its timer.`, 'left');
   });

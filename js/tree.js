@@ -2,7 +2,8 @@
  *   1  echoes       2x All Production, and Double Crystal Generation to its side
  *   2  golems       one skill per golem type (100 each, from 2x All Production), then Golem Slot (200, a second golem core)
  *   3  primordials  one skill per primordial type (1000 each, after Golem Slot)
- * A layer with `need` is locked (with every layer above it) until that map is cleared. Skills last for good. */
+ * A layer with `need` is locked (with every layer above it) until that map is cleared. Skills last for good.
+ * The tree is a board on a grid of small squares (see config.js FE.SKILLS): drag it to pan, the wheel or the buttons to zoom. */
 FE.module(function (FE) {
   const $ = FE.$, NS = 'http://www.w3.org/2000/svg';
   const by = id => FE.SKILLS.find(s => s.id === id);
@@ -11,7 +12,7 @@ FE.module(function (FE) {
   // a layer is open when its map, and the map of every layer under it, is cleared
   // TESTING ONLY: after the TESTING ONLY button is pressed (state.testing), every layer is open
   FE.layerOpen = n => !!FE.state.testing || FE.SKILL_LAYERS.every(L => L.n > n || !L.need || !!FE.state.cleared[L.need]);
-  const reqMet = s => (!s.req || FE.has(s.req)) && (!s.reqAny || s.reqAny.some(FE.has));
+  const reqMet = s => (!s.req || s.req === 'core' || FE.has(s.req)) && (!s.reqAny || s.reqAny.some(FE.has));
   FE.skillAvail = s => !s.soon && !FE.has(s.id) && FE.layerOpen(s.layer || 1) && reqMet(s);
 
   FE.buySkill = function (id) {
@@ -24,45 +25,128 @@ FE.module(function (FE) {
     FE.render(); FE.save();
   };
 
-  const parents = s => s.reqAny ? s.reqAny : s.req ? [s.req] : [];
+  const parents = s => (s.reqAny ? s.reqAny : s.req ? [s.req] : []).concat(s.link && !(s.req === s.link) ? [s.link] : []);
+  const on = id => id === 'core' || FE.has(id);                // the core is always lit: the chains start there
+  const dims = s => [s.w || 6, s.h || 4];                       // size in cells
+  const CELL = FE.TREE_CELL;
+  let view = { x: 0, y: 0, z: .7 }, inited = false, world = null, box = null, still = 0;   // the board: where the core is on screen, and the zoom
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const ZMIN = .25, ZMAX = 1.8, PAD = 14, TAGH = 20, BAND_X = -30000;            // PAD: how far from the left of the view a band's labels stay, in screen px
+
+  function bounds() {                                              // the board's edges in cells
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    FE.SKILLS.forEach(s => { const [w, h] = dims(s); x0 = Math.min(x0, s.gx - w / 2); x1 = Math.max(x1, s.gx + w / 2); y0 = Math.min(y0, s.gy - h / 2); y1 = Math.max(y1, s.gy + h / 2); });
+    return { x0: x0 - 3, y0: y0 - 3, x1: x1 + 3, y1: y1 + 3 };
+  }
+  function apply() {                                               // keep some of the board on screen, then move it and the grid
+    const W = box.clientWidth, H = box.clientHeight, b = bounds(), k = CELL * view.z, m = 80;
+    view.x = clamp(view.x, m - b.x1 * k, W - m - b.x0 * k); view.y = clamp(view.y, m - b.y1 * k, H - m - b.y0 * k);
+    world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+    box.style.setProperty('--gs', k + 'px'); box.style.setProperty('--gx', view.x + 'px'); box.style.setProperty('--gy', view.y + 'px');
+    // the labels on the bands stay the same distance from the left of the view and the same size, however you pan or zoom: only
+    // their height follows the board (a band is as wide as the world, so there is always a line to hold them)
+    const z = view.z, left = (PAD - view.x) / z - BAND_X;
+    FE.SKILL_LAYERS.forEach(L => {
+      const d = $('tlay-' + L.n); if (!d) return;
+      const nm = d.firstChild, rq = d.lastChild, h = (L.gy1 - L.gy0) * CELL;
+      nm.style.cssText = `left:${left}px;top:${6 / z}px;transform:scale(${1 / z})`;
+      rq.style.cssText = `left:${left}px;top:${h - (TAGH + 6) / z}px;transform:scale(${1 / z})`;
+    });
+  }
+  function zoomAt(f, sx, sy) {
+    const z = clamp(view.z * f, ZMIN, ZMAX); f = z / view.z;
+    view.x = sx - (sx - view.x) * f; view.y = sy - (sy - view.y) * f; view.z = z; apply();
+  }
+  function home() {                                                // the core in the middle of the view, at a size you can read
+    view.z = .7; view.x = box.clientWidth / 2; view.y = box.clientHeight / 2; apply();
+  }
+  function fit() {                                                 // all of the board at once
+    const W = box.clientWidth, H = box.clientHeight, b = bounds();
+    view.z = clamp(Math.min(W / ((b.x1 - b.x0) * CELL), H / ((b.y1 - b.y0) * CELL)), ZMIN, ZMAX);
+    view.x = W / 2 - (b.x0 + b.x1) / 2 * CELL * view.z; view.y = H / 2 - (b.y0 + b.y1) / 2 * CELL * view.z; apply();
+  }
+
   FE.buildTree = function () {
-    const box = $('tree'), svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
+    box = $('tree'); box.setAttribute('data-pan', ''); box.innerHTML = '';
+    world = document.createElement('div'); world.className = 'tworld';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
     FE.SKILLS.forEach(s => parents(s).forEach(pid => {
       const p = by(pid), l = document.createElementNS(NS, 'line');
       l.id = `tl-${s.id}-${pid}`;
-      l.setAttribute('x1', p.x); l.setAttribute('y1', p.y); l.setAttribute('x2', s.x); l.setAttribute('y2', s.y);
+      l.setAttribute('x1', p.gx * CELL); l.setAttribute('y1', p.gy * CELL); l.setAttribute('x2', s.gx * CELL); l.setAttribute('y2', s.gy * CELL);
       svg.appendChild(l);
     }));
-    // the layers: a label on the left, and a veil with the map that opens it while it is locked
+    // the bands: a name at the top, and (just above the edge you enter it by) what it needs; both follow you along (apply)
     FE.SKILL_LAYERS.forEach(L => {
+      if (L.gy0 === undefined) return;
       const d = document.createElement('div');
-      d.className = 'tlayer'; d.id = 'tlay-' + L.n; d.style.top = L.y0 + '%'; d.style.height = (L.y1 - L.y0) + '%';
-      d.innerHTML = `<span class="tl-name">${L.name}</span>` + (L.need ? `<span class="tl-lock">Beat ${mapName(L.need)} to open</span>` : '');
-      box.appendChild(d);
+      d.className = 'tlayer l' + L.n; d.id = 'tlay-' + L.n;
+      d.style.cssText = `left:${BAND_X}px;top:${L.gy0 * CELL}px;width:${-BAND_X * 2}px;height:${(L.gy1 - L.gy0) * CELL}px`;
+      d.innerHTML = `<span class="tl-name">${L.name}</span><span class="tl-req">Requires: ${L.req}</span>`;
+      world.appendChild(d);
     });
-    box.appendChild(svg);
+    world.appendChild(svg);
     FE.SKILLS.forEach(s => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'node small'; b.id = 'node-' + s.id;   // every layer uses small nodes: layer 1 has the building branch too
+      const [w, h] = dims(s), b = document.createElement('button');
+      b.type = 'button'; b.className = 'node small' + (s.soon ? ' soon' : ''); b.id = 'node-' + s.id;
       if (s.golem || s.prim) b.dataset.el = s.golem || s.prim;
-      b.style.left = s.x + '%'; b.style.top = s.y + '%';
+      b.style.cssText = `left:${(s.gx - w / 2) * CELL}px;top:${(s.gy - h / 2) * CELL}px;width:${w * CELL}px;height:${h * CELL}px`;   // snapped to the grid
       b.innerHTML = `<span class="n-name">${s.name}</span><span class="n-desc">${s.desc}</span><span class="n-cost"></span>`;
-      b.addEventListener('click', () => FE.buySkill(s.id));
-      box.appendChild(b);
+      b.addEventListener('click', () => { if (!still) FE.buySkill(s.id); });
+      world.appendChild(b);
     });
+    box.appendChild(world);
+    const z = document.createElement('div'); z.className = 't-zoom';
+    z.innerHTML = '<button type="button" id="t-zin" aria-label="zoom in">+</button><button type="button" id="t-zout" aria-label="zoom out">&minus;</button><button type="button" id="t-fit" aria-label="see the whole tree" title="the whole tree">&#9635;</button><button type="button" id="t-home" aria-label="back to the core" title="the core">&#9678;</button>';
+    box.appendChild(z);
+    const mid = () => [box.clientWidth / 2, box.clientHeight / 2];
+    $('t-zin').addEventListener('click', () => zoomAt(1.25, ...mid()));
+    $('t-zout').addEventListener('click', () => zoomAt(.8, ...mid()));
+    $('t-fit').addEventListener('click', fit);
+    $('t-home').addEventListener('click', home);
+    // wheel: zoom at the pointer (a sideways swipe pans); drag anywhere (a skill too, once it moves) to pan
+    box.addEventListener('wheel', e => {
+      e.preventDefault();
+      const r = box.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+      if (e.shiftKey) { view.x -= e.deltaY; apply(); return; }
+      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { view.x -= e.deltaX; apply(); return; }
+      zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), sx, sy);
+    }, { passive: false });
+    let pan = null;
+    box.addEventListener('pointerdown', e => {
+      if (e.button || (e.target.closest && e.target.closest('.t-zoom'))) return;
+      pan = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, id: e.pointerId };
+    });
+    box.addEventListener('pointermove', e => {
+      if (!pan || e.pointerId !== pan.id) return;
+      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      if (!pan.moved) { if (Math.abs(dx) + Math.abs(dy) < 5) return; pan.moved = true; box.setPointerCapture(e.pointerId); box.classList.add('pan'); }
+      view.x = pan.vx + dx; view.y = pan.vy + dy; apply();
+    });
+    const end = e => {
+      if (!pan || e.pointerId !== pan.id) return;
+      if (pan.moved) { still = 1; setTimeout(() => { still = 0; }, 0); }       // a drag that ends on a skill is not a click on it
+      pan = null; box.classList.remove('pan');
+    };
+    box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+    // the first time the tab is on screen (it is hidden until then, so it has no size): start on the core
+    new ResizeObserver(() => { if (!inited && box.clientWidth > 0) { inited = true; home(); } else if (inited) apply(); }).observe(box);
   };
 
   FE.renderTree = function () {
     const st = FE.state;
-    FE.SKILL_LAYERS.forEach(L => $('tlay-' + L.n).classList.toggle('locked', !FE.layerOpen(L.n)));
+    // a layer that is not open yet hides what its skills are (their shapes and the lines stay); the primordials are hidden altogether until
+    // there is a golem core
+    const noCore = !st.cores.length && !st.testing;
+    FE.SKILL_LAYERS.forEach(L => { const d = $('tlay-' + L.n); if (d) { d.classList.toggle('locked', !FE.layerOpen(L.n)); d.classList.toggle('void', L.n === 3 && noCore); } });
     FE.SKILLS.forEach(s => {
       const b = $('node-' + s.id), owned = FE.has(s.id), avail = FE.skillAvail(s), can = avail && st.stardust >= s.cost, open = FE.layerOpen(s.layer || 1);
       b.classList.toggle('owned', owned); b.classList.toggle('avail', avail); b.classList.toggle('can', can); b.classList.toggle('sealed', !open);
       b.disabled = !can;
-      text(b.querySelector('.n-cost'), owned ? 'owned' : !open ? 'locked' : `${s.cost} ${FE.echoWord(s.cost)}`);
+      text(b.querySelector('.n-cost'), owned ? 'owned' : s.soon ? '' : !open ? 'locked' : `${s.cost} ${FE.echoWord(s.cost)}`);
       parents(s).forEach(pid => {
-        const c = !open ? 'sealed' : owned && FE.has(pid) ? 'on' : FE.has(pid) && !owned ? 'next' : '';
+        const c = !open ? 'sealed' : owned && on(pid) ? 'on' : on(pid) && !owned && !s.soon ? 'next' : '';
         const l = $(`tl-${s.id}-${pid}`); if (l.getAttribute('class') !== c) l.setAttribute('class', c);
       });
     });

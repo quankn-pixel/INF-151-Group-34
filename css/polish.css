@@ -89,16 +89,8 @@ body[data-view="2"] .tier-label { box-sizing: border-box; padding-right: 104px; 
 .unit.big .u-name::before { width: 13px; height: 13px; border-radius: 2px; }
 
 /* ---- the skill tree's layers (tree.js) ---- */
-.tree { min-height: 540px; }
-.tlayer { position: absolute; left: 0; right: 0; border-top: 1px solid rgba(170, 190, 255, .12); pointer-events: none; }
-#tlay-3 { border-top: 0; }
-.tl-name { position: absolute; left: 0; top: 4px; color: #56628a; font-size: .72em; letter-spacing: .14em; text-transform: uppercase; }
-.tl-lock { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #8d9bc4; font-size: .95em; letter-spacing: .04em; }
-.tlayer.locked { background: repeating-linear-gradient(135deg, rgba(4, 6, 15, .0) 0 10px, rgba(170, 190, 255, .035) 10px 11px); z-index: 2; }
-.tlayer.locked .tl-lock { display: flex; text-shadow: 0 0 8px #04060f, 0 0 16px #04060f; }
+.tree { min-height: 540px; }   /* (the layer bands, and what a locked skill looks like: style.css) */
 .node.small { width: min(8.4em, 23%); padding: 6px 6px; font-size: .9em; }
-.node.sealed { opacity: .28; }
-.tree line.sealed { stroke: rgba(170, 190, 255, .08); }
 .node[data-el="air"] .n-name { color: var(--air); } .node[data-el="water"] .n-name { color: var(--water); }
 .node[data-el="earth"] .n-name { color: var(--earth); } .node[data-el="fire"] .n-name { color: var(--fire); }
 .node.sealed .n-name { color: inherit; }

@@ -26,7 +26,7 @@ FE.module(function (FE) {
   const C = FE.combat = { active: false };
   if (FE.DEV) C.dbg = () => ({ units, enemies, roster, shots, target, T });     // developer mode only: lets a test read the field
   let cv, ctx, dpr = 1, cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;          // canvas size, map units -> pixels
-  let map, roster, units, queue, waves, wi, enemies, target, parts, rings, bolts, lasers, orbs, shots = [], hz = [], eshots = [], cross = null, selected, swarm = { x: 0, y: 0 }, SPD = CFG.unitSpeed;
+  let squadOn = {}, map, roster, units, queue, waves, wi, enemies, target, parts, rings, bolts, lasers, orbs, shots = [], hz = [], eshots = [], cross = null, selected, swarm = { x: 0, y: 0 }, SPD = CFG.unitSpeed;
   let T = 0, running = false, started = false, paused = false, modal = false, speedIdx = 0, spawnT = 0, over = false, endT = 0, dustGained = 0, armedAt = 0, last = performance.now();
   let arrows = [], tagSig = '', kills = {}, wallHit = {}, blast = null;                 // blast: the Golem's explosion                  // what this fight destroyed: enemies killed by kind, damage dealt to each wall
   const spr = {};
@@ -56,7 +56,7 @@ FE.module(function (FE) {
   // a body: sleeper, brute, stick fighter, mage, giant, cannon (see FE.ENEMIES)
   function makeFoe(f, i) {
     const t = FE.ENEMIES[f.type], x = map.width * f.x + (f.dx || 0), y = map.height / 2 + (f.dy || 0);
-    return { kind: f.type, t, i, hp: t.hp, max: t.hp, r: t.r, x, y, hx: x, hy: y, cd: t.cannon ? t.every : (t.every || 1) * .5, cool: 0, lastFace: Math.PI, wheel: 0, aimErr: 0, thinkT: 0, tgt: null, aggroed: false,
+    return { kind: f.type, t, i, hp: t.hp, max: t.hp, r: t.r, x, y, hx: x, hy: y, cd: t.cannon ? t.every : (t.every || 1) * .5, cool: 0, lastFace: Math.PI, wheel: 0, aimErr: 0, thinkT: 0, tgt: null, aggroed: false, squad: f.squad || (map.squadAll ? 'all' : map.squad) || null, squadGo: false,
              flash: 0, swingP: 0, face: Math.PI, dead: false, deadT: 0,
              ...(t.corrupt ? { el: f.el || 'earth', big: t.corrupt, size: t.r * 2, born: 1, hit: 0, hits: 0, fistT: {}, spin: 0, busy: false, burstLeft: 0, def: { every: 1 }, shiftT: t.shift || 0 } : {}) };
   }
@@ -129,7 +129,7 @@ FE.module(function (FE) {
     map = m; C.active = true;
     roster = []; units = []; queue = []; waves = []; wi = 0; parts = []; rings = []; bolts = []; lasers = []; arrows = []; orbs = []; shots = []; hz = []; eshots = []; blast = null; selected = null; target = null;
     SPD = CFG.unitSpeed * FE.speedAura();                                          // Twister: every unit is 20% faster
-    dustGained = 0; over = false; endT = 0; T = 0; spawnT = 0; kills = {}; wallHit = {};
+    squadOn = {}; dustGained = 0; over = false; endT = 0; T = 0; spawnT = 0; kills = {}; wallHit = {};
     running = false; started = false; paused = false; modal = false; speedIdx = 0; tagSig = '';
     let id = 0;
     FE.UNITS.forEach(u => {
@@ -145,7 +145,7 @@ FE.module(function (FE) {
     FE.readyBig().forEach(b => {
       const golem = b.kind === 'golem', def = (golem ? FE.GOLEMS : FE.PRIMS).find(x => x.id === b.el), cfg = golem ? FE.GOLEM : FE.PRIM;
       const st = golem ? FE.golemStats(b.el) : Object.assign({ shield: 0 }, FE.primStats(b.el));
-      roster.push({ id: ++id, el: b.el, name: def.name, big: b.kind, def, core: b.core, size: cfg.size, speed: cfg.speed, hp: st.hp, max: st.hp, atk: st.atk, dust: cfg.dust,
+      roster.push({ id: ++id, el: b.el, name: def.name, big: b.kind, def, core: b.core, size: cfg.size * (def.sz || 1), speed: def.speed ?? cfg.speed, hp: st.hp, max: st.hp, atk: st.atk, dust: cfg.dust,
                     shield: st.shield, shieldMax: st.shield, domeHit: 0, spawned: false, dead: false, x: 0, y: 0, vx: 0, vy: 0, cd: golem ? def.every * rand(.5, 1) : def.burst ? .3 : def.every, burstLeft: 0, burstT: 0, age: 0, born: 0,   // (a primordial starts with a full charge to build; Orb Salvo starts loaded)
                     flare: 0, heal: 0, hit: 0, pend: 0, hits: 0, hitT: -9, fistT: {}, face: 0, busy: false, spin: 0, slot: rand(-Math.PI, Math.PI), lay: 0 });
     });
@@ -464,10 +464,10 @@ FE.module(function (FE) {
     const ex = FE.state.expedition; if (!u.big && ex && ex[u.el] > 0) ex[u.el]--;   // (FE.recoverExpedition pays only for those still out)
     pop(u);
     if (u.big) {                                                                      // it is not lost: it comes back after a while
-      const cfg = u.big === 'golem' ? FE.GOLEM : FE.PRIM, back = Date.now() + cfg.respawn * 1000;
+      const cfg = u.big === 'golem' ? FE.GOLEM : FE.PRIM, rs = u.def.respawn ?? cfg.respawn, back = Date.now() + rs * 1000;
       if (u.big === 'golem') { const c = FE.state.cores[u.core]; if (c) c.readyAt = back; } else FE.state.prim.readyAt = back;
       ring(u.x, u.y, FE.PAL[u.el].glow, .9, u.size * .5, u.size * 2.2); burst(u.x, u.y, '#ffffff', 30, 3, 14);
-      FE.toast(`${u.name} fell: +${FE.fmt(u.dust)} echoes. It comes back in ${FE.minutes(cfg.respawn)}.`, 4200);
+      FE.toast(`${u.name} fell: +${FE.fmt(u.dust)} echoes. It comes back in ${FE.minutes(rs)}.`, 4200);
       FE.save();
     }
   }
@@ -478,7 +478,7 @@ FE.module(function (FE) {
     if (e.seal) { e.flash = Math.max(e.flash, .4); return; }                     // the seal cannot be hurt: only touch opens it (touchSeal)
     if (e.t && e.t.armor) dmg = Math.max(dmg - e.t.armor, .5);                   // a knight's armour takes some of every hit
     if (e.kind === 'wall') wallHit[e.i] = (wallHit[e.i] || 0) + Math.min(dmg, e.hp);
-    e.hp -= dmg; e.flash = 1; e.aggroed = true;
+    e.hp -= dmg; e.flash = 1; e.aggroed = true; if (e.squad) alertSquad(e.squad);
     const q = surfacePoint(e, fx, fy);
     for (let i = 0; i < 2; i++) parts.push({ x: q.x, y: q.y, vx: rand(-6, 1), vy: rand(-4, 4), age: 0, life: rand(.15, .35), c: FE.PAL[el].glow, r: rand(.12, .22) });
     if (e.hp <= 0) { e.hp = 0; e.kind === 'wall' ? breakWall(e) : (breakFoe(e), kills[e.kind] = (kills[e.kind] || 0) + 1); }
@@ -522,9 +522,9 @@ FE.module(function (FE) {
   }
 
   // ---------------------------------------------------------------- golems and the primordial
-  // The Air Golem's dome stops arrows, lasers and lightning that cross it, until its shield is used up. Returns where the shot
+  // The Air Golem's dome stops arrows and lightning that cross it (not lasers), until its shield is used up. Returns where the shot
   // met the dome (and takes the damage off the shield), or null when no dome is in the way.
-  const domeR = u => u.size * 1.28;
+  const domeR = () => FE.GOLEM.size * 2.56;                 // (the dome keeps its size whatever size the Air Golem's body is)
   function domeBlock(x1, y1, x2, y2, dmg) {
     let best = null, bt = Infinity;
     for (const u of units) {
@@ -552,18 +552,18 @@ FE.module(function (FE) {
     u.flare = 1; ring(u.x, u.y, HEAL, .9, u.size * .6, R);
   }
   // a golem or the primordial attacks: melee ones hit at once, ranged ones throw something (stepShots)
-  const SHOT = { golem: { kind: 'fireball', speed: 24, size: 1.1 }, fire: { kind: 'ember', speed: 30, size: 1.4 }, water: { kind: 'orb', speed: 28, size: 1.2 }, air: { kind: 'twister', speed: 13, size: 6 } };
+  const SHOT = { golem: { kind: 'fireball', speed: 24, size: 1.1 }, fire: { kind: 'ember', speed: 30, size: 1.75 }, water: { kind: 'orb', speed: 28, size: 1.5 }, air: { kind: 'twister', speed: 13, size: 7.5 } };   // (sizes match what the bigger primordials gather)
   function attackBig(u, e) {
     const d = u.def, dir = Math.cos(u.face) < -.3 ? -1 : 1;
     u.flare = 1;
     if (d.range) {
       const sh = u.big === 'golem' ? SHOT.golem : SHOT[u.el], f = u.size / (u.big === 'golem' ? 100 : 300);
-      let [ox, oy] = u.big === 'golem' ? [60, 0] : u.el === 'fire' ? FE.BIG.emberSpot(u) : u.el === 'air' ? [330, 10]
-        : (() => { const a = T * 1.1 + (u.hits % 6) / 6 * TAU; return [Math.cos(a) * 255, -15 + Math.sin(a) * 225]; })();
-      const ta = u.turn ?? u.face ?? 0, x = u.x + (ox * Math.cos(ta) - oy * Math.sin(ta)) * f, y = u.y + (ox * Math.sin(ta) + oy * Math.cos(ta)) * f;   // (from the body as it is turned: bigunits.js)
+      let [ox, oy] = u.big === 'golem' ? [60, 0] : u.el === 'earth' ? [0, 0] : u.el === 'water'
+        ? (() => { const a = T * 1.1 + (u.hits % 6) / 6 * TAU; return [Math.cos(a) * 255, -15 + Math.sin(a) * 225]; })() : FE.BIG.spot(u);   // (fire and air: wherever round the body is nearest the enemy: bigunits.js)
+      const ta = u.big === 'prim' && u.el !== 'earth' ? 0 : u.turn ?? u.face ?? 0, x = u.x + (ox * Math.cos(ta) - oy * Math.sin(ta)) * f, y = u.y + (ox * Math.sin(ta) + oy * Math.cos(ta)) * f;   // (from the body as it is turned, if it turns: bigunits.js)
       void dir;
       shots.push({ kind: sh.kind, x, y, tx: x, ty: y, e, dmg: u.atk, el: u.el, size: sh.size, speed: sh.speed * SPD / CFG.unitSpeed, age: 0 });
-      if (u.big === 'prim' && u.el === 'fire') u.spot = null;                    // the next fireball gathers somewhere new
+      if (u.big === 'prim' && (u.el === 'fire' || u.el === 'air')) u.sp = null;   // the next one gathers somewhere new
       burst(x, y, FE.PAL[u.el].glow, 10, 2, 7);
     } else {
       if (u.big === 'prim') u.fistT[u.hits % 2 ? 1 : -1] = T;                        // the fist that threw this punch (bigunits.js)
@@ -622,10 +622,23 @@ FE.module(function (FE) {
           wx = (ax - u.x) / L * sp; wy = (ay - u.y) / L * sp;
         }
       }
+      if (u.big === 'prim' && u.el === 'air') {                                            // Twister is always in motion: up and down the space it has, wobbling forward and back
+        const lo = u.size / 2 + .3, hi = map.height - u.size / 2 - .3, vmax = spd * .8;
+        if (!u.pdir) u.pdir = Math.random() < .5 ? -1 : 1;
+        if (u.y <= lo + .1) u.pdir = 1; else if (u.y >= hi - .1) u.pdir = -1;
+        u.stall = Math.abs(u.y - (u.py ?? u.y)) < vmax * dt * .2 ? (u.stall || 0) + dt : 0; u.py = u.y;   // held up by a cliff wall or a body: turn round
+        if (u.stall > .3) { u.pdir = -u.pdir; u.stall = 0; }
+        wy = u.pdir * vmax;
+        const wob = Math.cos(T * 1.8 + u.slot) * spd * .7, q = e ? surfacePoint(e, u.x, u.y) : null;
+        if (q && Math.abs(q.x - u.x) > 1 && !inRange) wx = Math.sign(q.x - u.x) * spd;       // out of range: close in sideways while it sweeps
+        else if (!q && noFoes) wx = spd;
+        else wx = wob;
+      }
       u.busy = inRange && (!!e || !!d.heal);
+      if (u.busy) u.arrived = true;
       // a primordial charges its attack only once it is in range (bigunits.js shows the charge): on the way there the timer
       // stays full, so the first attack is not fired the moment it arrives
-      if (u.big === 'prim' && !d.heal && !d.burst && !u.busy) u.cd = Math.max(u.cd, d.every);
+      if (u.big === 'prim' && !d.heal && !d.burst && !u.busy && !u.arrived) u.cd = Math.max(u.cd, d.every);   // (Twister sweeps in and out of range once it is there: its charge is kept)
       // Orb Salvo fires a burst: d.burst orbs, d.gap seconds apart, then reloads all of them for d.every seconds
       if (u.burstLeft > 0 && (u.burstT -= dt) <= 0 && inRange && e) { attackBig(u, e); u.burstLeft--; u.burstT = d.gap; }
       u.cd -= dt;
@@ -701,7 +714,7 @@ FE.module(function (FE) {
   // the cannon: a straight laser from its mouth to a unit. It appears at once, hurts at once, and fades over a second, and it
   // ends in an explosion of sparks. The mouth then dims (e.cool counts the dimming down) and the cannon starts charging again.
   function fireCannon(e, u) {
-    const m = mouthAt(e), block = domeBlock(m.x, m.y, u.x, u.y, e.t.atk), hx = block ? block.x : u.x, hy = block ? block.y : u.y;
+    const m = mouthAt(e), hx = u.x, hy = u.y;                              // (a laser goes through the Air Golem's dome)
     lasers.push({ x1: m.x, y1: m.y, x2: hx, y2: hy, age: 0, life: 1 });
     e.cd = e.t.every; e.cool = 1; e.flash = Math.max(e.flash, .6);
     burst(m.x, m.y, LASER, 8, 2, 6);                                      // a flash at the mouth
@@ -709,7 +722,7 @@ FE.module(function (FE) {
     ring(hx, hy, LASER, .55, .4, 3.6);
     burst(hx, hy, LASER, 26, 3, 13);
     burst(hx, hy, '#ffffff', 8, 2, 7);
-    if (!block) hurt(u, e.t.atk);
+    hurt(u, e.t.atk);                                                      // (a laser goes through the Air Golem's dome)
   }
 
   // ---------------------------------------------------------------- the crossings (crossings.js): no enemies, just the way
@@ -774,18 +787,42 @@ FE.module(function (FE) {
     for (let i = 1; i < n; i++) { const t = i / n, off = (i % 2 ? 1 : -1) * rand(.4, 1.1); pts.push([sx + dx * t + nx * off, sy + dy * t + ny * off]); }
     pts.push([tx, ty]); bolts.push({ pts, age: 0, life: .8 });
   }
+  // the powerful bolt: thicker, and a different zigzag from the small ones: a few long, sharp jags that lean the same way, with forks
+  function bigBolt(sx, sy, tx, ty) {
+    const dx = tx - sx, dy = ty - sy, L = Math.hypot(dx, dy) || 1, n = Math.max(4, Math.round(L / 3.6)), nx = -dy / L, ny = dx / L, pts = [[sx, sy]], forks = [];
+    for (let i = 1; i < n; i++) {
+      const t = i / n, off = (i % 3 === 0 ? -1.2 : i % 3 === 1 ? 2.6 : .4) * rand(.8, 1.3) * (1 + Math.sin(t * Math.PI));
+      pts.push([sx + dx * t + nx * off, sy + dy * t + ny * off]);
+      if (i % 2 === 0) { const a = Math.atan2(dy, dx) + (i % 4 ? 1 : -1) * rand(.5, .9), l = rand(2, 4.5); forks.push([pts[i], [pts[i][0] + Math.cos(a) * l, pts[i][1] + Math.sin(a) * l]]); }
+    }
+    pts.push([tx, ty]); bolts.push({ pts, forks, big: true, age: 0, life: 1.3 });
+  }
   const anyOf = list => list[Math.floor(Math.random() * list.length)];
   function sceneryAct(e, dt) {
-    const t = e.t;
-    if (t.storm) {                                                        // the storm temple: lightning into the pass, with a little splash
+    const t = e.t; if (t.storm && e.strikes === undefined) { e.strikes = 0; e.charge = 0; }
+    if (t.storm) {                                                        // the storm temple: lightning at random units, with a little splash
+      if (e.charge > 0) {                                                 // every bigEvery strikes it holds still, and the storm builds
+        e.charge -= dt; e.flash = 1;
+        if (Math.random() < dt * 60) { const a = rand(0, TAU), d = rand(1.5, 4); parts.push({ x: e.x + Math.cos(a) * d, y: e.y - e.r + Math.sin(a) * d, vx: -Math.cos(a) * 8, vy: -Math.sin(a) * 8, age: 0, life: .3, c: '#fff6c0', r: .25 }); }
+        if (e.charge <= 0) {                                              // one thick bolt, at the strongest unit
+          let u = null; for (const o of units) if (!u || o.max > u.max) u = o;
+          if (u) {
+            bigBolt(e.x, e.y - e.r * 1.1, u.x, u.y);
+            hurt(u, t.bigDmg); ring(u.x, u.y, '#fff6c0', .7, .5, t.splash * 2.4); ring(u.x, u.y, ZAP, 1, .5, t.splash * 3.6); burst(u.x, u.y, '#fff6c0', 30, 3, 14);
+          }
+          e.strikes = 0; e.cd = t.every;
+        }
+        return;
+      }
       e.cd -= dt;
       if (e.cd > 0 || !units.length) return;
       e.cd = t.every * rand(.8, 1.2); e.flash = 1;
-      const u = anyOf(units.filter(o => !o.big).concat(units.length < 4 ? units : [])) || units[0];
+      const u = anyOf(units);
       boltTo(e.x, e.y - e.r * 1.1, u.x, u.y);
       const near = units.filter(o => o !== u && Math.hypot(o.x - u.x, o.y - u.y) < t.splash);
       hurt(u, t.atk); near.forEach(o => hurt(o, t.atk / 2));
       ring(u.x, u.y, ZAP, .5, .3, t.splash * 1.2); burst(u.x, u.y, ZAP, 12, 2, 9);
+      if (++e.strikes >= t.bigEvery) e.charge = t.bigCharge;
     }
     if (t.ghost) {                                                        // Xeros the Sun-Starved: dark spears at the golems, blight on the rest
       e.cdA = (e.cdA ?? t.spearEvery * .5) - dt; e.cdB = (e.cdB ?? t.blightEvery * .5) - dt;
@@ -1205,15 +1242,25 @@ FE.module(function (FE) {
     if (wi >= waves.length) spawnT = 0;
   }
 
+  // Squads: when one of a squad engages (it has a target, or is hit), all of it does, and each goes for the nearest army unit it can
+  // find wherever it is (it never gives up the chase). A squad listed `after` it (map.squads) engages with it, one step behind.
+  function alertSquad(id) {
+    if (!id || squadOn[id]) return;
+    squadOn[id] = true;
+    for (const o of enemies) if (!o.dead && o.squad === id) { o.aggroed = true; o.squadGo = true; o.thinkT = 0; if (o.kind !== 'wall') o.tgt = null; }
+    const links = map.squads || {};
+    for (const k in links) if (links[k].after === id) alertSquad(k);
+  }
   // who an enemy goes for: of the units it can see, the one with the most health (then the nearest)
   function pickFor(e) {
-    const t = e.t, seeR = t.ranged ? t.range : e.aggroed ? Math.max(t.aggro * 3, 30) : t.aggro;
+    const t = e.t, seeR = t.ranged ? t.range : e.squadGo ? Infinity : e.aggroed ? Math.max(t.aggro * 3, 30) : t.aggro;
     let best = null, bm = -1, bd = Infinity;
     for (const u of units) {
       const d = Math.hypot(u.x - e.x, u.y - e.y) - e.r - u.size / 2;
       if (d > seeR) continue;
       if (u.max > bm || (u.max === bm && d < bd)) { best = u; bm = u.max; bd = d; }
     }
+    if (best && e.squad) alertSquad(e.squad);                                   // it has found someone: the whole squad has
     return best;
   }
 
@@ -1240,7 +1287,7 @@ FE.module(function (FE) {
       } else e.face = want;
       if (t.ranged) { if (gap > t.range) e.tgt = null; else if (e.cd <= 0 && (!t.turn || e.aimErr < .05)) (t.cannon ? fireCannon : t.archer ? fireArrow : zap)(e, u); continue; }
       if (gap > t.reach) {                                                             // out of reach: walk up to it
-        if (gap > Math.max(t.aggro * 3, 30)) { e.tgt = null; continue; }               // it got away
+        if (!e.squadGo && gap > Math.max(t.aggro * 3, 30)) { e.tgt = null; continue; }   // it got away (a squad does not give up)
         const st = Math.min(t.speed * dt, gap - t.reach * .5);
         e.x += dx / dist * st; e.y += dy / dist * st;
       } else if (e.cd <= 0) {                                                          // in reach: stand still and hit it
@@ -1655,7 +1702,7 @@ FE.module(function (FE) {
       if (!broken) {
         ctx.beginPath(); ctx.moveTo(x - r * 1.35, y - r * .55); ctx.lineTo(x, y - r * 1.2); ctx.lineTo(x + r * 1.35, y - r * .55); ctx.closePath();
         ctx.fillStyle = '#0b0e1c'; ctx.fill(); stroke(.7, 1.3);
-        const g = .35 + .65 * f + .15 * Math.sin(T * 6);                 // a storm gathers over it
+        const g = .35 + .65 * f + .15 * Math.sin(T * 6) + (e.charge > 0 ? 1 - e.charge / t.bigCharge : 0);   // a storm gathers over it (and swells while the big bolt builds)
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, g);
         ctx.drawImage(sprite('zap', ZAP), x - r * 1.4, y - r * 2.5, r * 2.8, r * 2.8);
         ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -1805,8 +1852,12 @@ FE.module(function (FE) {
       const a = Math.pow(1 - b.age / b.life, 1.4);
       ctx.lineJoin = ctx.lineCap = 'round'; ctx.beginPath();
       b.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-      ctx.strokeStyle = rgba(ZAP, .4 * a); ctx.lineWidth = 6 * px; ctx.stroke();
-      ctx.strokeStyle = `rgba(255,252,225,${.95 * a})`; ctx.lineWidth = 1.7 * px; ctx.stroke();
+      ctx.strokeStyle = rgba(ZAP, (b.big ? .5 : .4) * a); ctx.lineWidth = (b.big ? 16 : 6) * px; ctx.stroke();
+      ctx.strokeStyle = `rgba(255,252,225,${.95 * a})`; ctx.lineWidth = (b.big ? 5 : 1.7) * px; ctx.stroke();
+      if (b.forks) for (const [p, q] of b.forks) {
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]);
+        ctx.strokeStyle = rgba(ZAP, .4 * a); ctx.lineWidth = 7 * px; ctx.stroke(); ctx.strokeStyle = `rgba(255,252,225,${.9 * a})`; ctx.lineWidth = 2 * px; ctx.stroke();
+      }
     }
     for (const b of lasers) {                                             // lasers: there at once, then they thin out and fade
       const a = Math.pow(1 - b.age / b.life, 1.4);

@@ -61,31 +61,32 @@ FE.module(function (FE) {
   // Forging a golem puts it in a core; recycling it frees the core again, at any time. A golem that falls in battle is not lost:
   // it leaves `dust` echoes and comes back after `respawn` seconds (the timer stays with its core). Each type is opened by its
   // skill. every = seconds between attacks, taken from the length of its animation. Sizes are in combat map units.
-  FE.GOLEM = { size: 2.6, respawn: 300, dust: 20, speed: .8 };    // speed: a share of a tier 1 unit's speed
+  FE.GOLEM = { size: 2.6, respawn: 300,   /* (a golem's own `respawn` replaces this) */ dust: 20, speed: 1 };    // speed: a share of a tier 1 unit's speed (a golem may have its own `speed`); size: a golem's own `sz` multiplies it, as tier 1's sizes do
+  // (always listed air, water, earth, fire: the order of the Army tab, the Echoes tree and the tier 1 units)
   FE.GOLEMS = [
-    { id: 'earth', name: 'Earth Golem', hp: 200, atk: 20, every: 2.6, reach: 1.4, move: 'Charge and Slam',
-      blurb: '*Slams* the enemy with both fists. A wall of stone that the enemy hits first.' },
-    { id: 'fire',  name: 'Fire Golem',  hp: 50,  atk: 50, every: 3,   range: 16, move: 'Fireball',
-      blurb: 'No arms. Its core swells and throws a *fireball* from far back.' },
-    { id: 'water', name: 'Water Golem', hp: 150, atk: 0,  every: 3,   heal: 10, healR: 9, move: 'Healing Ripple',
-      blurb: 'Does no damage. A ripple *heals 10* to every unit near it.' },
-    { id: 'air',   name: 'Air Golem',   hp: 100, atk: 10, every: .39, reach: 1.4, shield: 200, move: 'Dome Shell',
-      blurb: 'A *dome* that stops arrows and lasers (200 health) while its fists jab fast.' }
+    { id: 'air',   name: 'Air Golem',   sz: .85, respawn: 150, hp: 50, atk: 5, every: .39, reach: 1.4, shield: 200, move: 'Dome Shell',
+      blurb: 'Made for supporting smaller units, and thrives on guerilla warfare. *Respawns in half the time.*' },
+    { id: 'water', name: 'Water Golem', hp: 100, atk: 0,  every: 3,   heal: 40, healR: 9, move: 'Healing Ripple',
+      blurb: 'Wields a *powerful area heal*, meant for supporting other golems.' },
+    { id: 'earth', name: 'Earth Golem', sz: 1.4, hp: 200, atk: 50, every: 2.6, reach: 1.4, move: 'Charge and Slam',
+      blurb: '*Tanky*. The best frontline for any army.' },
+    { id: 'fire',  name: 'Fire Golem',  speed: .8, hp: 50,  atk: 100, every: 3,   range: 24, move: 'Fireball',
+      blurb: 'A powerful piece of elemental artillery. *High damage at long range*, but comparatively fragile.' }
   ];
   // ---- tier 3: primordials. You only ever have one. Each type is opened by its skill once Awaken the Primordial is beaten.
   // Awakening is free; you can release it and awaken another type, but the respawn timer stays (state.prim).
   // every = seconds between attacks, from the animation: Crag Brawler jabs four times in 2.4 s, Ember Crown throws five fireballs
   // in 3.6 s, Twister charges for 4.2 s, Orb Salvo fires a burst of six orbs (burst, gap s apart) every 3.8 s.
-  FE.PRIM = { size: 5.2, respawn: 900, dust: 1000, speed: .7 };
+  FE.PRIM = { size: 6.5, respawn: 900, dust: 1000, speed: 1 };   // (a primordial may have its own `speed`: Twister is 30% faster than a tier 1 unit)
   FE.PRIMS = [
+    { id: 'air',   name: 'Twister',      speed: 1.3, hp: 4000,  atk: 1000, every: 4.2, range: 24, speedAura: 1.2, move: 'a tornado',
+      blurb: 'Winds whip up as it charges, then a *tornado* of 1000 crosses the field. All units move 20% faster.' },
+    { id: 'water', name: 'Orb Salvo',    speed: .7, hp: 5000,  atk: 200,  every: 3.8, burst: 6, gap: .09, range: 20, hpAura: 2, move: 'bursts of water orbs',
+      blurb: 'A rippling liquid shell with trailing tendrils. It fires a *burst of six orbs* of 200, then grows them back. All units have double health.' },
     { id: 'earth', name: 'Crag Brawler', hp: 10000, atk: 200,  every: .6,  reach: 1.6, move: 'alternating jabs',
       blurb: 'Brown craggy outgrowths. It stands at the enemy and throws *one-two jabs* of 200.' },
-    { id: 'fire',  name: 'Ember Crown',  hp: 2000,  atk: 400,  every: .72, range: 22, move: 'fireballs from its halo',
-      blurb: 'A living sun with a spinning corona. It flings *fireballs* of 400 from its halo.' },
-    { id: 'air',   name: 'Twister',      hp: 4000,  atk: 1000, every: 4.2, range: 24, speedAura: 1.2, move: 'a tornado',
-      blurb: 'Winds whip up as it charges, then a *tornado* of 1000 crosses the field. All units move 20% faster.' },
-    { id: 'water', name: 'Orb Salvo',    hp: 5000,  atk: 200,  every: 3.8, burst: 6, gap: .09, range: 20, hpAura: 2, move: 'bursts of water orbs',
-      blurb: 'A rippling liquid shell with trailing tendrils. It fires a *burst of six orbs* of 200, then grows them back. All units have double health.' }
+    { id: 'fire',  name: 'Ember Crown',  speed: .7, hp: 2000,  atk: 400,  every: .72, range: 22, move: 'fireballs from its halo',
+      blurb: 'A living sun with a spinning corona. It flings *fireballs* of 400 from its halo.' }
   ];
   const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   // "Swarm your enemies. One crystal makes *three* specks of air, instead of one." (only said of a unit that makes more than one)
@@ -169,11 +170,11 @@ FE.module(function (FE) {
     sunEater: { r: 9, hp: 12000, speed: 0, boss: true, corona: { every: 3.5, reach: 5, dmg: 3 }, flare: { every: 6, range: 24, arc: .6, dmg: 4, warn: 1.1 },
                 meteor: { every: 8, n: 4, r: 3.2, dmg: 10, warn: 1.3 } },
     // Scenery: things on the cliffs of a canyon map. They cannot be reached or hit, are never a target and do not count for the
-    // win (combat.js sceneryAct). The storm temple strikes a random unit with lightning every `every` seconds (atk, and half
-    // of it to anything within `splash`). Xeros throws a dark spear at a random golem or primordial every spearEvery seconds
+    // win (combat.js sceneryAct). The storm temple strikes a random unit (any of them, golems too) with lightning every `every` seconds (atk, and half
+    // of it to anything within `splash`); after every `bigEvery` strikes it holds still for `bigCharge` s and then throws one thick bolt that does `bigDmg` to the strongest unit. Xeros throws a dark spear at a random golem or primordial every spearEvery seconds
     // (spearFirst to the first thing it meets, spearBehind to everything behind it), and every blightEvery seconds marks a
     // circle (blightR) on the small units that lands blightWarn seconds later for 3 or 4 damage.
-    stormTemple: { r: 3, hp: 1, scenery: true, storm: true, atk: 2, every: 1.5, splash: 1.5 },
+    stormTemple: { r: 3, hp: 1, scenery: true, storm: true, atk: 2, every: .375, splash: 1.5, bigEvery: 20, bigCharge: .5, bigDmg: 40 },
     rubble:      { r: 3, hp: 1, scenery: true, rubble: true },
     xeros:       { r: 4.5, hp: 1, scenery: true, ghost: true, spearEvery: 2.6, spearFirst: 20, spearBehind: 10, blightEvery: 1.4, blightR: 4.5, blightWarn: .8 }
   };
@@ -254,16 +255,20 @@ FE.module(function (FE) {
         { type: 'archer', x: .865, dy: 6.5 }, { type: 'archer', x: .865, dy: 13 },
         { type: 'cannon', x: .955, dy: -7 }, { type: 'cannon', x: .955, dy: 7 }
       ], placeholder: true, reward: true },
+    // Squads (combat.js alertSquad): an enemy with `squad` is in that squad; when one of a squad engages, all of it does (and it never gives up the chase).
+    // map.squad = the squad of every enemy that has none; map.squads.x.after = 'y': squad x engages as soon as squad y does. map.squadAll: the whole army is one squad.
     // The Shoreline: a narrow way that widens toward the shore, then a stronghold: a row of knights before a fortified wall,
     // archers and cannons behind it, and the sea at the right edge.
     Object.assign({ id: 'shoreline', name: 'The Shoreline', title: 'Shoreline Taken', sea: true, spawnGap: .25,
       canyon: [[0, 20, 28.4], [20, 17, 31.4], [38, 8, 40.4], [50, 0, 48.384], [86.4, 0, 48.384]],
       enemies: [
         { type: 'wall', at: .78, hp: 1500, thick: 3.5, curve: 'right', flag: true, towers: 3, labelGap: 1.9 },
+        // the first line: five knights well out in front. A squad: when one of them engages, they all do, and then the squad behind them
+        { type: 'knight', x: 0.5, dy: -12, squad: 'front' }, { type: 'knight', x: 0.5, dy: -6, squad: 'front' }, { type: 'knight', x: 0.5, dy: 0, squad: 'front' }, { type: 'knight', x: 0.5, dy: 6, squad: 'front' }, { type: 'knight', x: 0.5, dy: 12, squad: 'front' },
         { type: 'knight', x: 0.68, dy: -18 }, { type: 'knight', x: 0.68, dy: -12 }, { type: 'knight', x: 0.68, dy: -6 }, { type: 'knight', x: 0.68, dy: 0 }, { type: 'knight', x: 0.68, dy: 6 }, { type: 'knight', x: 0.68, dy: 12 }, { type: 'knight', x: 0.68, dy: 18 },
         { type: 'archer', x: 0.85, dy: -16 }, { type: 'archer', x: 0.85, dy: -8 }, { type: 'archer', x: 0.85, dy: 0 }, { type: 'archer', x: 0.85, dy: 8 }, { type: 'archer', x: 0.85, dy: 16 },
         { type: 'cannon', x: .92, dy: -9 }, { type: 'cannon', x: .92, dy: 9 }
-      ], reward: true }, BIG),
+      ], squad: 'back', squads: { back: { after: 'front' } }, reward: true }, BIG),
     // The Army: no stronghold, just an army drawn up across the whole right side: stick fighters, brutes, knights, archers, mages.
     Object.assign({ id: 'army', name: 'The Army', title: 'Army Routed',
       enemies: [
@@ -272,7 +277,7 @@ FE.module(function (FE) {
         { type: 'knight', x: 0.72, dy: -19.5 }, { type: 'knight', x: 0.72, dy: -13 }, { type: 'knight', x: 0.72, dy: -6.5 }, { type: 'knight', x: 0.72, dy: 0 }, { type: 'knight', x: 0.72, dy: 6.5 }, { type: 'knight', x: 0.72, dy: 13 }, { type: 'knight', x: 0.72, dy: 19.5 },
         { type: 'archer', x: 0.8, dy: -20 }, { type: 'archer', x: 0.8, dy: -15 }, { type: 'archer', x: 0.8, dy: -10 }, { type: 'archer', x: 0.8, dy: -5 }, { type: 'archer', x: 0.8, dy: 0 }, { type: 'archer', x: 0.8, dy: 5 }, { type: 'archer', x: 0.8, dy: 10 }, { type: 'archer', x: 0.8, dy: 15 }, { type: 'archer', x: 0.8, dy: 20 },
         { type: 'mage', x: 0.88, dy: -16 }, { type: 'mage', x: 0.88, dy: -8 }, { type: 'mage', x: 0.88, dy: 0 }, { type: 'mage', x: 0.88, dy: 8 }, { type: 'mage', x: 0.88, dy: 16 }
-      ], reward: true }, BIG),
+      ], squadAll: true, reward: true }, BIG),
     // The City: Settlement's layout with a fortified wall (5,000 health, towers and battlements), ten longbows in two columns
     // (two arrows at a time, further and faster than archers) and four cannons
     Object.assign({ id: 'city', name: 'The City', title: 'City Taken',
@@ -350,27 +355,47 @@ FE.module(function (FE) {
         { type: 'wall', at: .72, hp: 600, thick: 3, curve: 'right', runes: true, labelGap: 1.7 }
       ], reward: true }, BIG)
   ];
-  // The Echoes skill tree, in three layers (bottom to top). x, y in a 100 x 100 box. req = the skill that must be bought first;
-  // reqAny = any one of these. golem / prim = the unit type the skill opens. A layer with `need` stays locked (and so does every
-  // layer above it) until that map is cleared: golems wait for The Golem, primordials for Awaken the Primordial.
+  // The Echoes skill tree: a big board you can drag and zoom, like the building map. Everything sits on a grid of small squares
+  // (cells, tree.js draws them): gx, gy = the cell the skill is centred on (0, 0 is the middle of the core), and w, h = its size in
+  // whole cells (6 x 4 unless it says otherwise: use even sizes, so a skill is centred on a grid line and its edges snap to the grid).
+  // req = the skill that must be bought first; reqAny = any one of these; link = a skill (or 'core') it is only drawn joined to.
+  // golem / prim = the unit type the skill opens. soon = a placeholder that cannot be bought. A band (SKILL_LAYERS) is locked until its
+  // map is cleared: golems wait for The Golem, primordials for Awaken the Primordial. Bands are rows of the board (cells gy0 to gy1).
+  // The gap between two skills in a chain or a row is always 2 cells. A band stretches all the way across the board, from row gy0 to gy1
+  // (its bottom edge is where you enter it); `req` is the tag that sits just above that edge, and follows you along it as you pan.
   FE.SKILL_LAYERS = [
-    { n: 1, name: 'Echoes', y0: 62, y1: 100 },
-    { n: 2, name: 'Golems', y0: 28, y1: 62, need: 'golem' },
-    { n: 3, name: 'Primordials', y0: 0, y1: 28, need: 'primordial' }
+    { n: 1, name: 'Echoes' },
+    { n: 2, name: 'Golems', need: 'golem', req: 'Golem Core', gy0: -26, gy1: -9 },
+    { n: 3, name: 'Primordials', need: 'primordial', req: 'Awaken the Primordial', gy0: -36, gy1: -26 }
   ];
-  const GOLEM_X = { earth: 14, fire: 38, water: 62, air: 86 };
+  FE.TREE_CELL = 28;                                  // px of one grid square at zoom 1
+  const ph = (id, gx, gy, link) => ({ id, name: 'Placeholder', soon: true, cost: 0, req: link, layer: 1, gx, gy, w: 4, h: 4, desc: 'coming soon' });
+  // a placeholder chain of five, leaving the core: each one is bought after the one before it
+  const chain = (key, pts) => pts.map(([x, y], i) => ph(`${key}${i + 1}`, x, y, i ? `${key}${i}` : 'core'));
+  const GX = { air: -12, water: -4, earth: 4, fire: 12 };         // always air, water, earth, fire, left to right
   FE.SKILLS = [
-    { id: 'prod', name: '2x All Production',         cost: 1,  req: null,   layer: 1, x: 38, y: 91, desc: 'all production x2' },
-    { id: 'dbl',  name: 'Double Crystal Generation', cost: 3,  req: 'prod', layer: 1, x: 14, y: 91, desc: 'every vessel drops double crystals' },
-    // the building map branch (Jerry): layer 1, to the left of the forest
-    { id: 'bess',   name: 'Essence Veins',     cost: 2, req: 'prod',   layer: 1, x: 62, y: 91, desc: 'nexuses make 50% more essence' },
-    { id: 'bcheap', name: 'Master Builders',   cost: 4, req: 'bess',   layer: 1, x: 62, y: 72, desc: 'buildings cost 15% less essence' },
-    { id: 'bamp',   name: 'Resonant Alloys',   cost: 6, req: 'bcheap', layer: 1, x: 86, y: 72, desc: 'amplifiers amplify by 1.3 instead of 1.2' },
-    { id: 'bland',  name: 'Surveyors',         cost: 5, req: 'bcheap', layer: 1, x: 86, y: 91, desc: 'expanding the building map costs half' }
-  ].concat(FE.GOLEMS.map(g => ({ id: 'g-' + g.id, name: g.name, cost: 100, req: 'prod', layer: 2, x: GOLEM_X[g.id], y: 52, golem: g.id,
-    desc: `${g.hp} health · ${g.heal ? `heals ${g.heal}` : `${g.atk} damage`}${g.shield ? ` · ${g.shield} shield` : ''}` })))
-    .concat([{ id: 'gslot', name: 'Golem Slot', cost: 200, reqAny: FE.GOLEMS.map(g => 'g-' + g.id), layer: 2, x: 50, y: 36, desc: '+1 golem core' }])
-    .concat(FE.PRIMS.map(p => ({ id: 'p-' + p.id, name: p.name, cost: 1000, req: 'gslot', layer: 3, x: GOLEM_X[p.id], y: 13, prim: p.id,
+    { id: 'core', name: 'Core', soon: true, cost: 0, req: null, layer: 1, gx: 0, gy: 0, w: 10, h: 10, desc: 'placeholder' },
+    // west: production
+    { id: 'prod', name: '2x All Element Production',  cost: 1,  req: null,   link: 'core', layer: 1, gx: -10, gy: 0, desc: 'all production x2' },
+    { id: 'dbl',  name: 'Double Crystal Generation', cost: 3,  req: 'prod', layer: 1, gx: -18, gy: 0, desc: 'every vessel drops double crystals' }
+  ].concat([-25, -31, -37].map((x, i) => ph('wp' + (i + 1), x, 0, i ? 'wp' + i : 'dbl')))
+    // east: the building map branch (Jerry), then two placeholders
+    .concat([
+      { id: 'bess',   name: 'Essence Veins',     cost: 2, req: null,     link: 'core', layer: 1, gx: 10, gy: 0, desc: 'nexuses make 50% more essence' },
+      { id: 'bcheap', name: 'Master Builders',   cost: 4, req: 'bess',   layer: 1, gx: 18, gy: 0, desc: 'buildings cost 15% less essence' },
+      { id: 'bamp',   name: 'Resonant Alloys',   cost: 6, req: 'bcheap', layer: 1, gx: 26, gy: 0, desc: 'amplifiers amplify by 1.3 instead of 1.2' },
+      { id: 'bland',  name: 'Surveyors',         cost: 5, req: 'bcheap', layer: 1, gx: 18, gy: 6, desc: 'expanding the building map costs half' }
+    ]).concat([33, 39].map((x, i) => ph('ep' + (i + 1), x, 0, i ? 'ep1' : 'bamp')))
+    // south, south-west and south-east: placeholder chains of five
+    .concat(chain('s',  [[0, 9], [0, 15], [0, 21], [0, 27], [0, 33]]))
+    .concat(chain('sw', [[-9, 9], [-15, 15], [-21, 21], [-27, 27], [-33, 33]]))
+    .concat(chain('se', [[9, 9], [15, 15], [21, 21], [27, 27], [33, 33]]))
+    // golems, above the core
+    .concat(FE.GOLEMS.map(g => ({ id: 'g-' + g.id, name: g.name, cost: 100, req: null, link: 'core', layer: 2, gx: GX[g.id], gy: -14, golem: g.id,
+      desc: `${g.hp} health · ${g.heal ? `heals ${g.heal}` : `${g.atk} damage`}${g.shield ? ` · ${g.shield} shield` : ''}` })))
+    .concat([{ id: 'gslot', name: 'Golem Slot', cost: 200, reqAny: FE.GOLEMS.map(g => 'g-' + g.id), layer: 2, gx: 0, gy: -20, w: 8, desc: '+1 golem core' }])
+    // primordials, above the golems
+    .concat(FE.PRIMS.map(p => ({ id: 'p-' + p.id, name: p.name, cost: 1000, req: 'gslot', layer: 3, gx: GX[p.id], gy: -31, prim: p.id,
       desc: { earth: 'Earth. A craggy giant that jabs', fire: 'Fire. A living sun that throws fire', air: 'Air. A storm; all units 20% faster', water: 'Water. Orbs; all units double health' }[p.id] })));
 
   FE.ICONS = {
@@ -396,6 +421,7 @@ FE.module(function (FE) {
     for (let n = t; n && n.nodeType === 1 && n !== document.body; n = n.parentElement) {
       const o = getComputedStyle(n).overflowY;
       if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight + 1) return true;
+      if (n.hasAttribute && n.hasAttribute('data-pan')) return true;               // a board you drag and zoom (the Echoes tree): the wheel and swipes are its own
     }
     return false;
   };

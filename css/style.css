@@ -243,16 +243,44 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
 .c-panel p .echo-ico { margin-left: .4em; width: .85em; height: .85em; }
 .tier-label .echo-ico { width: .8em; height: .8em; margin: 0 .1em; }
 .l2-tab .echo-ico { display: none; }
-.tree { position: relative; flex: 1; width: min(560px, 100%); min-height: 260px; }
-.tree svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.tree line { stroke: rgba(170, 190, 255, .25); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.tree line.next { stroke: rgba(190, 205, 255, .55); stroke-dasharray: 3 4; }
-.tree line.on { stroke: #fff; }
-.node { position: absolute; transform: translate(-50%, -50%); width: min(11.5em, 44%); padding: 8px 10px; font: inherit; text-align: center; color: #6c7799; background: #04060f; border: 1px solid rgba(170, 190, 255, .22); cursor: default; }
+.tree { position: relative; flex: 1; width: 100%; min-height: 260px; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+  /* the grid of small squares: --gs is one square, --gx / --gy where the board is (tree.js); every fourth line is a little brighter */
+  background-image: linear-gradient(rgba(170, 190, 255, .13) 1px, transparent 1px), linear-gradient(90deg, rgba(170, 190, 255, .13) 1px, transparent 1px),
+    linear-gradient(rgba(170, 190, 255, .05) 1px, transparent 1px), linear-gradient(90deg, rgba(170, 190, 255, .05) 1px, transparent 1px);
+  background-size: calc(var(--gs, 28px) * 4) calc(var(--gs, 28px) * 4), calc(var(--gs, 28px) * 4) calc(var(--gs, 28px) * 4), var(--gs, 28px) var(--gs, 28px), var(--gs, 28px) var(--gs, 28px);
+  background-position: var(--gx, 0) var(--gy, 0); }
+.tree.pan { cursor: grabbing; }
+.tworld { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.tworld svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.tworld line { stroke: rgba(170, 190, 255, .3); stroke-width: 2; }
+.tworld line.next { stroke: rgba(190, 205, 255, .6); stroke-dasharray: 6 8; }
+.tworld line.on { stroke: #fff; }
+.tlayer { position: absolute; pointer-events: none; box-sizing: border-box; border-top: 2px dashed rgba(120, 160, 255, .45); border-bottom: 2px dashed rgba(120, 160, 255, .45); }
+/* each layer is a stronger blue than the one below it: the echoes (the bare board), the golems, then the primordials */
+.tlayer.l2 { background-color: rgba(60, 100, 255, .13); }
+.tlayer.l3 { background-color: rgba(70, 80, 255, .26); border-top-color: rgba(150, 150, 255, .6); border-bottom-color: rgba(110, 140, 255, .55); }
+.tl-name, .tl-req { position: absolute; transform-origin: 0 0; white-space: nowrap; }
+.tl-name { font-size: .85em; letter-spacing: .16em; text-transform: uppercase; color: #9fb4ff; }
+.tl-req { height: 20px; line-height: 20px; font-size: .8em; padding: 0 8px; border: 1px solid rgba(130, 165, 255, .55); border-radius: 4px; background: rgba(8, 14, 44, .85); color: #c9d6ff; letter-spacing: .04em; }
+.tlayer.l3 .tl-name { color: #b3b6ff; }
+.tlayer.locked { background-image: repeating-linear-gradient(135deg, transparent 0 10px, rgba(170, 190, 255, .05) 10px 11px); }
+.tlayer.locked .tl-req { color: #ffb07a; border-color: rgba(255, 176, 122, .55); }
+/* the layer is not open: you see the boxes and the lines, not what they are */
+.node.sealed span { filter: blur(6px); opacity: .45; }
+.node.sealed { border-color: rgba(130, 165, 255, .4); background: rgba(10, 16, 44, .9); }
+.tworld line.sealed { stroke: rgba(150, 175, 255, .35); }
+/* no golem core: the primordial area is hidden altogether, boxes and lines too */
+.tlayer.void { z-index: 4; background: #04060f; border-style: solid; }
+.tlayer.void .tl-name, .tlayer.void .tl-req { display: none; }
+.t-zoom { position: absolute; left: 6px; bottom: 6px; display: flex; flex-direction: column; gap: 6px; z-index: 3; }
+.t-zoom button { font: inherit; width: 2.1em; height: 2.1em; padding: 0; color: #e9eefc; background: rgba(8, 12, 30, .85); border: 1px solid rgba(190, 205, 255, .5); border-radius: 6px; cursor: pointer; }
+.t-zoom button:hover { background: rgba(190, 205, 255, .18); }
+.node { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; padding: 6px 8px; font: inherit; font-size: .9em; text-align: center; color: #6c7799; background: #04060f; border: 1px solid rgba(170, 190, 255, .22); cursor: default; overflow: hidden; }
 .node span { display: block; }
-.node .n-name { line-height: 1.25; }
+.node .n-name { line-height: 1.2; }
 .node .n-desc, .node .n-cost { font-size: .75em; font-variant-numeric: tabular-nums; }
 .node .n-desc { margin: 3px 0; }
+.node.soon { border-style: dashed; opacity: .75; }
 .node.avail { color: #c3cdef; border-color: rgba(190, 205, 255, .5); }
 .node.can { color: #fff; border-color: #fff; cursor: pointer; box-shadow: 0 0 14px -4px #aebcff; }
 .node.can:hover { background: linear-gradient(rgba(190, 205, 255, .14), rgba(190, 205, 255, .14)), #04060f; }
@@ -335,3 +363,6 @@ body.v2 .footer { color: #8d9bc4; } body.v2 .footer button.link { color: #cdd7f5
   .venture button.el { font-size: 1.5em; padding: 10px 48px; }
   .crystals { gap: 12px; font-size: 1.45em; }
 }
+/* the core: the middle of the board (a placeholder for now) */
+#node-core { opacity: 1; border-style: solid; border-color: rgba(190, 205, 255, .7); color: #cdd7f5; background: radial-gradient(circle, rgba(150, 175, 255, .28), #04060f 75%); box-shadow: 0 0 26px -4px rgba(150, 175, 255, .8), inset 0 0 18px -8px #aebcff; }
+#node-core .n-name { font-size: 1.15em; letter-spacing: .12em; text-transform: uppercase; }

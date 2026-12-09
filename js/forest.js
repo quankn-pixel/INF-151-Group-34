@@ -182,6 +182,8 @@ FE.module(function (FE) {
 @keyframes fz-shine{from{background-position:-120% 0}to{background-position:220% 0}}
 #fz-mult.pop{animation:fz-pop .5s cubic-bezier(.2,1.5,.4,1)}#fz-title.pop{animation:fz-pop .7s cubic-bezier(.2,1.5,.4,1)}
 #pageF .card.pop{animation:fz-cardpop .35s ease}
+/* the pop scales a card up 5%, which made the list think it needed a scrollbar: no sideways scroll ever, room for the pop in the padding, and no scrollbar at all while a card is popping */
+#fz-cards{overflow-x:hidden;padding:5px 10px}#fz-cards:has(.card.pop){overflow:hidden}
 #pages #pageF #fz-grow:not(:disabled){animation:fz-ready 1.4s ease-in-out infinite;color:#fff}
 .fz-bar>i{background-image:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);background-size:60% 100%;background-repeat:no-repeat;animation:fz-shine 2.6s linear infinite}
 @media (prefers-reduced-motion:reduce){#fz-mult.pop,#fz-title.pop,#pageF .card.pop,#pages #pageF #fz-grow:not(:disabled),.fz-bar>i{animation:none}}

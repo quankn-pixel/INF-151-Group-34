@@ -48,9 +48,10 @@ FE.module(function (FE) {
     const f = u.size / side, dir = u.face && Math.cos(u.face) < -.3 ? -1 : 1;
     K = f * k;
     g.save(); g.translate(u.x, u.y);
-    // every golem and primordial turns its whole body toward its target (smoothly); combat.js throws from the turned body too
-    const to = u.face || 0, from = u.turn ?? to, d = Math.atan2(Math.sin(to - from), Math.cos(to - from));
-    u.turn = from + d * .16; g.rotate(u.turn); g.scale(f, f); void dir;
+    // every golem and the Crag Brawler turn their whole body toward the target (smoothly); combat.js throws from the turned body too
+    // (only the golems and the Crag Brawler turn: the other primordials stay upright and aim from the side of the body nearest the enemy)
+    if (u.big === 'golem' || u.el === 'earth') { const to = u.face || 0, from = u.turn ?? to, d = Math.atan2(Math.sin(to - from), Math.cos(to - from)); u.turn = from + d * .16; g.rotate(u.turn); }
+    g.scale(f, f); void dir;
     if (u.born < 1) { g.globalAlpha = u.born; g.scale(.6 + .4 * u.born, .6 + .4 * u.born); }
   }
   // where the unit is in its attack: 0 just after a hit, 1 at the next one. P = the animation's length, at = when in it the hit
@@ -81,7 +82,7 @@ FE.module(function (FE) {
     sq(0, 0, 100, { glow: 22 + ch * 14, core: .5 + ch * .14 + Math.sin(T * 3) * .03, bd: 1 });
   }
   function airGolem(u, T) {                        // a dome shell, and fast jabs forward
-    const r0 = 128;
+    const r0 = 256 * FE.GOLEM.size / u.size;                          // (the dome keeps its size whatever size the body is)
     if (u.shield > 0) {
       const a = .35 + .55 * (u.shield / u.shieldMax), fl = u.domeHit || 0;
       g.save(); g.fillStyle = `rgba(255,255,255,${.05 + .1 * fl})`; g.strokeStyle = '#fff'; g.shadowColor = '#fff'; g.shadowBlur = (12 + 20 * fl) * K; g.lineWidth = 2 + 3 * fl; g.globalAlpha = a;
@@ -136,7 +137,7 @@ FE.module(function (FE) {
     clip(0, 0, 300, () => [[250, '#ff6a33'], [200, '#ff9a45'], [150, '#ffc766']].forEach(([s, c], i) => sq(0, 0, s + Math.sin(T * 3 + i * 1.4) * 10, { col: c, core: 0, glow: 30, rot: (i % 2 ? -1 : 1) * T * (.35 + i * .2) })));
     core(0, 0, 104 + Math.sin(T * 5) * 6, '#fff6dc', 1, 70);
     if (u.busy) {                                  // the next fireball gathers at its own spot, out in the air above and around it
-      const [sx, sy] = FE.BIG.emberSpot(u), q = 1 - clamp(u.cd / u.def.every, 0, 1);
+      const [sx, sy] = FE.BIG.spot(u), q = 1 - clamp(u.cd / u.def.every, 0, 1);
       line([[sx * .42, sy * .42], [sx, sy]], '#ffb36b', 8, q * .6, 20); ball(sx, sy, 82 * q, T * 5);
     }
   }
@@ -158,7 +159,7 @@ FE.module(function (FE) {
     clip(0, y, 300, () => { for (let i = 0; i < 5; i++) swirl(0, y, 50 + i * 27, 50 + i * 27, (i % 2 ? -1 : 1) * T * (3.4 - i * .35) + i * 1.9, 3.4, 11, 1); });
     core(0, y, 92 + ch * 22, '#ffffff', 1, 60);
     for (let i = 0; i < 3; i++) swirl(0, y - 50 + i * 80, 225 + (i % 2) * 30, 56, sp + i * 2.1, 2.8, 18, 1);
-    if (u.busy && q > .3) twisterShape(330, y + 30, 60 + ease((q - .3) / .7) * 300, T);
+    if (u.busy && q > .3) { const [sx, sy] = FE.BIG.spot(u); twisterShape(sx, sy, 60 + ease((q - .3) / .7) * 300, T); }   // (gathers on the side facing the enemy)
   }
   function orbSalvo(u, T) {                        // a rippling liquid shell with trailing tendrils; orbs orbit it and fire one by one
     const ch = .3 + .4 * Math.sin(T * 1.6), y = -15 + Math.sin(T * 1.4) * 12;
@@ -197,11 +198,13 @@ FE.module(function (FE) {
       if (u.hit > 0) { g.globalAlpha = .55 * u.hit; g.fillStyle = '#fff'; g.fillRect(gol ? -50 : -150, gol ? -50 : -150, gol ? 100 : 300, gol ? 100 : 300); }
       g.restore(); g.globalAlpha = 1;
     },
-    // Ember Crown: where its next fireball gathers (mock-up pixels): a random spot in a wide arc above and around it, well
-    // outside the corona. combat.js throws from there and then picks a new spot.
-    emberSpot(u) {
-      if (!u.spot) { const a = -Math.PI * (.08 + Math.random() * .84), r = 300 + Math.random() * 170; u.spot = [Math.cos(a) * r, Math.sin(a) * r]; }
-      return u.spot;
+    // Ember Crown and Twister: where the next fireball / tornado gathers (mock-up pixels): outside the body, on the side nearest
+    // the enemy, with a little volatility (u.sp.j, a random angle picked afresh after every attack). The spot follows the enemy
+    // while it charges. combat.js throws from there and then clears u.sp.
+    spot(u) {
+      if (!u.sp) u.sp = { j: (Math.random() * 2 - 1) * .6, r: u.el === 'fire' ? 300 + Math.random() * 120 : 330 };
+      const a = (u.face || 0) + u.sp.j;
+      return [Math.cos(a) * u.sp.r, Math.sin(a) * u.sp.r + (u.el === 'air' ? 10 : 0)];
     },
     orb(x, y, s, rot) { sq(x, y, s, { col: '#3d8bf0', glow: 28, core: .45, cc: '#eaf6ff', rot, bd: 1.5 }); ring(x, y, s * 1.28, '#8cc4ff', 3, .7, -rot); },
     // a projectile on its way: s.kind is fireball, ember, orb or twister. s.size = its size in map units.
