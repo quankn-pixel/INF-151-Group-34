@@ -32,7 +32,7 @@ FE.module(function (FE) {
   sw.addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); });
   function buy(id) {
     const rc = B().RECIPES.find(r => r.id === id), st = FE.state;
-    if (!rc || FE.has('bp-' + id) || st.stardust < rc.cost || !unlocked()) return;
+    if (!rc || FE.has('bp-' + id) || st.stardust < rc.cost || !unlocked() || !B().tierOpen(B().TYPES[rc.result].tier)) return;
     st.stardust -= rc.cost; st.skills['bp-' + id] = true;
     FE.toast(`Blueprint: ${B().TYPES[rc.result].name}. ${rc.note} Build it on the building map and merge it.`, 6200);
     if (FE.sfx) FE.sfx('discover');
@@ -44,8 +44,8 @@ FE.module(function (FE) {
     const st = FE.state, h = !unlocked() ? '<div class="bp-msg">Blueprints open with the building map: let a vessel grow first.</div>'
       : '<div class="bp-msg">A blueprint lets you merge a formation of buildings on the building map into one tier 3 building. You can only merge the ones you have bought.</div>'
         + B().RECIPES.map(rc => {
-          const T = B().TYPES[rc.result], own = FE.has('bp-' + rc.id), can = !own && st.stardust >= rc.cost;
-          return `<div class="bp-card ${own ? 'owned' : can ? 'can' : 'poor'}" data-id="${rc.id}"><h5>${T.name}</h5><div class="fm">${B().formation(rc)}</div><p>${rc.note}</p><p>${T.text}</p><span class="bp-cost">${own ? 'owned' : `${rc.cost} ${FE.echoWord(rc.cost)}`}</span></div>`;
+          const T = B().TYPES[rc.result], own = FE.has('bp-' + rc.id), shut = !own && !B().tierOpen(T.tier), can = !own && !shut && st.stardust >= rc.cost;
+          return `<div class="bp-card ${own ? 'owned' : can ? 'can' : 'poor'}" data-id="${rc.id}"><h5>${T.name}</h5><p>Tier ${T.tier}</p><div class="fm">${B().formation(rc)}</div><p>${rc.note}</p><p>${T.text}</p><span class="bp-cost">${own ? 'owned' : shut ? `needs restoration tier ${B().tierNeed(T.tier)}` : `${rc.cost} ${FE.echoWord(rc.cost)}`}</span></div>`;
         }).join('');
     if (h !== sig) { sig = h; box.innerHTML = h; }
   }

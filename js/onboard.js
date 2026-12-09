@@ -68,7 +68,7 @@ FE.module(function (FE) {
       text: () => 'Primordials are open. Each type is a skill in the Echoes tree. You only ever have one: awaken it here.' },
     { id: 'combat', view: 3, when: () => !!(FE.combat && FE.combat.active), at: 'c-tags', side: 'top',
       text: () => 'Your units fight on their own. You can pause the battle, change its speed, or retreat.' },
-    { id: 'echoes', view: 2, when: () => FE.state.stardust > 0 || Object.keys(FE.state.skills).length > 0, els: ['l2t-stardust', 'echo-total'], at: 'echo-total', side: 'bottom',
+    { id: 'echoes', view: 2, when: () => FE.state.stardust > 0 || Object.keys(FE.state.skills).length > 0, els: ['l2t-stardust', 'echo-total', 'ex-btn'], at: 'echo-total', side: 'bottom',
       text: () => 'Echoes buy skills that last for good. Open the Echoes tab to spend them.' },
     { id: 'back', view: 2, when: () => seen('venture') && IDS.every(k => FE.state.crystals[k] < 1), at: 'nav-down', side: 'top',
       text: () => 'Layer 1 is below. Scroll down, or press the down arrow, to gather and get more crystals.',

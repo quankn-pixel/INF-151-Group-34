@@ -355,6 +355,7 @@ FE.module(function (FE) {
     { id: 'bess',   name: 'Essence Veins',     cost: 2, req: 'prod',   layer: 1, x: 62, y: 91, desc: 'nexuses make 50% more essence' },
     { id: 'bcheap', name: 'Master Builders',   cost: 4, req: 'bess',   layer: 1, x: 62, y: 72, desc: 'buildings cost 15% less essence' },
     { id: 'bamp',   name: 'Resonant Alloys',   cost: 6, req: 'bcheap', layer: 1, x: 86, y: 72, desc: 'amplifiers amplify by 1.3 instead of 1.2' },
+    { id: 'auto',    name: 'Autogrow',          cost: 4, req: 'prod',   layer: 1, x: 38, y: 72, desc: 'your vessels grow by themselves as soon as they can (a button on layer 1 switches it off)' },
     { id: 'bland',  name: 'Surveyors',         cost: 5, req: 'bcheap', layer: 1, x: 86, y: 91, desc: 'expanding the building map costs half' }
   ].concat(FE.GOLEMS.map(g => ({ id: 'g-' + g.id, name: g.name, cost: 100, req: 'prod', layer: 2, x: GOLEM_X[g.id], y: 52, golem: g.id,
     desc: `${g.hp} health · ${g.heal ? `heals ${g.heal}` : `${g.atk} damage`}${g.shield ? ` · ${g.shield} shield` : ''}` })))

@@ -152,7 +152,7 @@ FE.module(function (FE) {
         <button id="fz-btn" type="button" aria-label="gather"></button>
         <div id="fz-mult" role="status" aria-label="momentum multiplier"></div>
         <div id="fz-cond"><div id="fz-info"></div><div class="fz-bar" aria-hidden="true"><i id="fz-fill"></i></div>
-          <div class="cond-btns"><button class="el wide" id="fz-grow" type="button"></button><button class="el wide collapse" id="fz-ext" type="button" hidden></button></div></div>
+          <div class="cond-btns"><button class="el wide" id="fz-grow" type="button"></button><button class="el wide collapse" id="fz-ext" type="button" hidden></button><button class="el wide" id="fz-auto" type="button" hidden></button></div></div>
       </div>
       <aside class="box upgrades" id="fz-ups"><span class="label">builds</span><div class="cards scroll" id="fz-cards"></div></aside>
     </div>
@@ -553,13 +553,24 @@ FE.module(function (FE) {
     renderForest();
   }
   const stat = k => (F().stats || (F().stats = blankStats()))[k || F().cur];
-  function grow() {
-    const e = fe(), cost = tierCost(e.tier);
-    if (busy() || ex || cost == null || e.count < cost) return;
-    e.count -= cost; e.tier++; flash = 1; kick = 1; MODS.onGrow();
-    const st = stat(); st.grows++; st.best = Math.max(st.best, e.tier);
-    FE.save(); renderForest();
+  function growEl(k) {                                                                       // one vessel grows (the one on screen, or any when it grows by itself)
+    const e = F().els[k], cost = tierCost(e.tier);
+    if (cost == null || e.count < cost) return false;
+    e.count -= cost; e.tier++; if (k === F().cur) { flash = 1; kick = 1; } MODS.onGrow();
+    const st = stat(k); st.grows++; st.best = Math.max(st.best, e.tier);
+    return true;
   }
+  function grow() {
+    if (busy() || ex) return;
+    if (growEl(F().cur)) { FE.save(); renderForest(); }
+  }
+  // the Autogrow skill (Echoes tree): every vessel grows by itself as soon as it has what it needs, unless you switch it off
+  const autoOn = () => FE.has('auto') && !F().autoOff;
+  setInterval(() => {
+    if (!autoOn() || busy() || ex || (FE.combat && FE.combat.active)) return;
+    let any = false; IDS.forEach(k => { if (unlocked(k) && growEl(k)) any = true; });
+    if (any) { FE.save(); renderForest(); }
+  }, 500);
   function buy(b) {
     const e = fe(), c = upCost(b), el = F().cur;
     if (busy() || ex || e.count < c) return;
@@ -606,6 +617,7 @@ FE.module(function (FE) {
   btn.addEventListener('keydown', e => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); });      // a held Enter must not repeat the click
   btn.addEventListener('click', e => { if (e.detail === 0) gather(); });
   $('fz-grow').addEventListener('click', grow);
+  $('fz-auto').addEventListener('click', () => { F().autoOff = !F().autoOff; FE.save(); renderForest(); });
   $('fz-ext').addEventListener('click', extinguish);
   $('fz-up').addEventListener('click', () => FE.goto(2));
 
@@ -643,6 +655,7 @@ FE.module(function (FE) {
     txt($('fss-' + el), `${noun} · tier ${e.tier} · production ×${(mult(el)).toFixed(1)}`);
     txt($('fz-info'), cost == null ? `${noun} · tier ${e.tier}, as large as it gets` : `${noun}: ${FE.fmt(e.count)} / ${FE.fmt(cost)} ${el}`);
     $('fz-fill').style.width = (cost == null ? 100 : clamp(e.count / cost, 0, 1) * 100).toFixed(1) + '%';
+    { const au = $('fz-auto'); au.hidden = !FE.has('auto'); if (!au.hidden) txt(au, `auto-grow: ${F().autoOff ? 'off' : 'on'}`); }
     const gr = $('fz-grow'); gr.hidden = cost == null;
     if (cost != null) { txt(gr, `${verb(el)}: ${FE.fmt(cost)} ${el}`); gr.disabled = !ready || busy() || !!ex; }
     const xb = $('fz-ext'), armed = extArmed && Date.now() < extArmed; xb.hidden = e.tier < EXT_MIN;
