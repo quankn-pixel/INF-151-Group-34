@@ -107,13 +107,11 @@
         <button class="link" id="size-up" type="button" aria-label="Larger text">+</button>
       </span>
     </div>
-    <div class="set-row">
-      <button class="link" id="hints-btn" type="button" aria-pressed="true">hints on.</button>
-      <span class="set-note hint-note">a short note when a new part of the game appears.</span>
-    </div>
-    <div class="set-row">
-      <button class="link" id="intros-btn" type="button" aria-pressed="true">battle intros on.</button>
-      <span class="set-note">turn off to skip the story and travel scene before each battle.</span>
+    <!-- TESTING ONLY: opens layer 2 with no animation, gives 100 of every crystal each press and turns on the map arrows under
+         Venture Forth (FE.testingUnlock in game.js). Hidden from players: it shows only with game.html?dev (ui.js). -->
+    <div class="set-row" id="testing-row" hidden>
+      <span class="wide"><button class="link testing" id="testing-btn" type="button">TESTING ONLY</button>
+        <span class="set-note">opens layer 2, gives 100 of every crystal, and lets you pick maps with the arrows under Venture Forth.</span></span>
     </div>
     <div class="set-row">
       <span class="wide" id="restart-wrap"><button class="link" id="restart-btn" type="button">restart.</button></span>
