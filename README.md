@@ -36,11 +36,18 @@ old saves.
 ## Files
 
 - `index.html`: title screen and opening sequence
+- `js/cutscene.js`: the intro story shown to new players (edit `SCENES` to change it)
 - `game.html`: the game
 - `js/`: game code. `config.js` holds most tuning numbers and text. `forest.js` is layer 1, `army.js` and `tree.js`
-  are layer 2, `combat.js` is the battlefield, `endgame.js` is the star core and both endings, `audio.js` is sound,
-  music and the settings dialog.
-- `css/style.css`, `css/space.css`: styles
+  are layer 2, `combat.js` is the battlefield and the travel intro (canyons: `map.canyon`, `spawnCap`, `spawnGap`; cliff enemies: `scenery` in `FE.ENEMIES`; wall `pulse`, `seal`, `towers`, `crust`; crossings: `map.cross`; the boss: `boss`; corrupted big units: `corrupt`; The Core: `map.core`), `crossings.js` holds the four crossings' shapes, paths and art, `bigunits.js` draws the golems and primordials in battle, `endgame.js` is the story spine and the ending, `audio.js` is sound,
+  music and the settings dialog. `buildings.js` is the building map (left of layer 1; the buildings and their synergies are `TYPES`, `SYN` and `rule()`), `restore.js` is the world page (right of
+  layer 1: the restoration bar, the planet and the list of battlefields), `planet.js` draws the planet for the world page
+  and the mini-map (WebGL 2, with a slower CPU fallback; `game.html?cpu` tests the fallback), `hover.js` is the hover info (`FE.tip`), `onboard.js` is the slow start (edit `STEPS`
+  to change what appears when, and the hints), `worldmap.js` is the mini-map (the places of the battles are in `planet.js`
+  places(); a map added later gets a place just after the one before it).
+- `js/panel.js`: the panel in the middle of the screen (the quests and the combat panels).
+- `css/style.css`, `css/space.css`: styles. `css/polish.css` is loaded last: hover info, hints, the mini-map, and the
+  shared look of panels and buttons on every layer.
 - `audio/`: music and sound effects
 
 ## Credits

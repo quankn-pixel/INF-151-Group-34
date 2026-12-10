@@ -14,7 +14,7 @@ FE.module(function (FE) {
   // several files plays one of them at random. gap: the shortest time between two plays, in seconds (holding the mouse
   // gathers ten times a second). ----
   const SOUNDS = {
-    gather:   { files: ['gather1', 'gather2', 'gather3'], vol: 0.2, gap: 0.06 },
+    gather:   { files: ['gather1', 'gather2', 'gather3'], vol: 0.2, gap: 0.11, low: true },
     build:    { files: ['build1', 'build2'], vol: 0.55 },   // any build, unit or upgrade
     discover: { files: ['discover'], vol: 0.5 },            // a fusion, a skill, a quest done
     condense: { files: ['condense'], vol: 0.6 },            // a vessel grows, a star condenses
@@ -23,12 +23,15 @@ FE.module(function (FE) {
     defeat:   { files: ['defeat'], vol: 0.35 },             // a battle won
     raid:     { files: ['raid'], vol: 0.55 },               // a battle or a quest lost
     end:      { files: ['end'], vol: 0.7 },                 // the star core, the ending
-    ui:       { files: ['ui'], vol: 0.25 }                  // links, tabs, panel buttons
+    ui:       { files: ['ui'], vol: 0.25, gap: 0.08, low: true }   // links, tabs, panel buttons
   };
   // background music: "Cathedral in the forest" by congusbongus (OpenGameArt, CC0), a seamless loop
   const MUSIC = { file: 'audio/music.mp3', vol: 0.3, fadeIn: 3 };   // fadeIn in seconds
   const SOUND_KEY = 'four-elements-sound-v1', MUSIC_KEY = 'four-elements-music-v1', VOL_KEY = 'four-elements-volume-v1';
-  const COPIES = 4;
+  // Spam-clicking used to distort the sound: a playing copy was restarted (a pop), copies were cloned in the middle of play (a stall that
+  // also glitched the music), and many loud copies added up past full scale. Now every copy is made up front, a copy is never restarted,
+  // at most MAX_VOICES play at once (the quiet, frequent sounds give way first), and each extra voice lowers the rest a little.
+  const COPIES = 4, MAX_VOICES = 6, LOW_VOICES = 3;
 
   const pools = {}, lastPlay = {};
   let on = true;
@@ -43,21 +46,23 @@ FE.module(function (FE) {
     const a = new Audio(`audio/${f}.wav`);
     a.preload = 'auto';
     pools[f] = [a];
+    for (let i = 1; i < COPIES; i++) { const c = a.cloneNode(); c.preload = 'auto'; pools[f].push(c); }
   }));
+  const idle = a => a.paused || a.ended;
+  const voices = () => { let n = 0; for (const k in pools) for (const a of pools[k]) if (!idle(a)) n++; return n; };
 
   FE.sfx = function (name) {
     const snd = SOUNDS[name], now = performance.now();
     if (!on || !snd || document.hidden || !vol.sound) return;
     if (snd.gap && now - (lastPlay[name] || 0) < snd.gap * 1000) return;
-    lastPlay[name] = now;
     const f = snd.files[Math.floor(Math.random() * snd.files.length)], pool = pools[f];
-    let a = pool.find(x => x.paused);
-    if (!a) {
-      if (pool.length < COPIES) { a = pool[0].cloneNode(); pool.push(a); }
-      else a = pool.reduce((x, y) => x.currentTime > y.currentTime ? x : y);   // restart the one furthest along
-    }
-    a.volume = snd.vol * vol.sound;
-    a.currentTime = 0;
+    const n = voices();
+    if (n >= MAX_VOICES || (snd.low && n >= LOW_VOICES)) return;                // too many at once: drop this one rather than distort
+    const a = pool.find(idle);
+    if (!a) return;                                                             // every copy is busy: never restart one that is playing
+    lastPlay[name] = now;
+    a.volume = Math.min(1, snd.vol * vol.sound / (1 + .3 * n));
+    try { a.currentTime = 0; } catch (e) {}
     const p = a.play();
     if (p) p.catch(() => {});   // before the first click on the page the browser may refuse: just stay quiet
   };
@@ -70,8 +75,10 @@ FE.module(function (FE) {
   let musicOn = true, fade = 0;
   const musicTop = () => MUSIC.vol * vol.music;
   try { musicOn = localStorage.getItem(MUSIC_KEY) !== 'off'; } catch (e) {}
+  let musicTry = 0;
   function playMusic() {
     if (!musicOn || document.hidden || !music.paused) return;
+    const t = performance.now(); if (t - musicTry < 800) return; musicTry = t;       // a click storm must not keep restarting the fade
     clearInterval(fade);
     music.volume = 0;
     const p = music.play();
@@ -108,8 +115,8 @@ FE.module(function (FE) {
   $('settings-btn').addEventListener('click', openSettings);
   $('settings-close').addEventListener('click', closeSettings);
   box.addEventListener('pointerdown', e => { if (e.target === box) closeSettings(); });
-  // Escape closes the restart question first, then the dialog. This listener is added before the panel's (quests.js), so it
-  // runs first and nothing behind the dialog hears the keys.
+  // Escape closes the restart question first, then the dialog. The panel's key listener (panel.js) stands aside while the
+  // dialog is open, so this one decides and nothing behind the dialog hears the keys.
   addEventListener('keydown', e => {
     if (!FE.settingsOpen || e.key === 'Tab' || e.key === 'Enter') return;   // Tab and Enter work the dialog's own controls
     e.stopImmediatePropagation();          // no other key reaches the game (space still presses a focused button, arrows move a slider)
@@ -167,14 +174,7 @@ FE.module(function (FE) {
       const hook = (k, name) => { const fn = M[k]; M[k] = function () { const r = fn.apply(this, arguments); FE.sfx(name); return r; }; };
       hook('onClick', 'gather'); hook('onBuy', 'build'); hook('onFuse', 'discover'); hook('onGrow', 'condense');
     }
-    // the star layer: a click on the star; builds; condensing
-    { const c = FE.ev.click; FE.ev.click = function () { c.apply(this, arguments); FE.sfx('gather'); }; }
-    const buys = () => FE.state.buys;
     const sfxIf = (name, get) => { const f = b => { if (get() !== b) FE.sfx(name); }; f.before = get; return f; };
-    wrap(FE, 'buy', sfxIf('build', buys));
-    wrap(FE, 'buyAffinity', sfxIf('build', buys));
-    wrap(FE, 'condense', sfxIf('condense', () => FE.E().tier));
-    wrap(FE, 'reignite', sfxIf('condense', () => FE.E().tier));
     // layer 2: units, skills, Venture Forth
     wrap(FE, 'buyUnit', sfxIf('build', () => sum(FE.state.units)));
     wrap(FE, 'buySkill', sfxIf('discover', () => FE.state.stardust));
@@ -185,7 +185,7 @@ FE.module(function (FE) {
       if (cm.hidden) return;
       const h = $('c-panel').querySelector('h3'), t = h ? h.textContent : '';
       if (/Retreat\?/.test(t)) return;
-      FE.sfx(/fell/.test(t) ? 'raid' : 'defeat');
+      FE.sfx(/fell|could not win/.test(t) ? 'raid' : 'defeat');
     }).observe(cm, { attributes: true, attributeFilter: ['hidden'] });
     // notices that come from deep inside other files
     wrap(FE, 'toast', () => {
@@ -195,13 +195,13 @@ FE.module(function (FE) {
       else if (/^The invasion is beaten/.test(t)) FE.sfx('defeat');
       else if (/^Invasion \d/.test(t)) FE.sfx('arrive');
     });
-    // crystals from any source (a vessel put out, a star collapsed, a reward), the star core, the ending
+    // crystals from any source (a vessel put out, a reward), the star core, the ending
     let crys = null, coreGot = null, ended = null;
     setInterval(() => {
       if (!FE.BUILD) return;
       const s = FE.state, c = sum(s.crystals), g = !!(s.core && s.core.got), e = !!(s.core && s.core.ended);
       if (crys != null && c > crys) FE.sfx('conjure');
-      if ((coreGot === false && g) || (ended === false && e)) FE.sfx('end');
+      if (ended === false && e) FE.sfx('end');                                   // the ending (core.got is only the surface now)
       crys = c; coreGot = g; ended = e;
     }, 250);
   }
